@@ -1,0 +1,14 @@
+{
+ "name": "timeout limit raised",
+ "diff": "--- runner.py (v4)\n+++ runner.py (v5)\n-IDLE_LIMIT_S = 600\n+IDLE_LIMIT_S = 1200",
+ "must_mention": [
+  "1200"
+ ],
+ "must_not_mention": [
+  "new skill"
+ ],
+ "allowed_bumps": [
+  "patch"
+ ],
+ "secrets": []
+}

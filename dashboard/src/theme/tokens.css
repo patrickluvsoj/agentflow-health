@@ -1,0 +1,86 @@
+/* Vendored Hermes DashboardTheme presets (decision 5A + D15).
+   Source shape: hermes web/src/themes/presets.ts — vendored as static tokens;
+   the SCANNER reports the profile's theme name (scanner_metadata.profile_theme);
+   the dashboard never reads Hermes source. Refresh manually when Hermes themes change. */
+
+:root, [data-theme="default"] {
+  --bg: #041c1c;
+  --panel: #062825;
+  --panel-2: #083530;
+  --border: #14403c;
+  --text: #e8f0ee;
+  --muted: #8aa3a0;
+  --accent: #ffe6cb;
+  --glow: rgba(255, 189, 56, 0.35);
+  --ok: #77d657;
+  --warn: #ffbd38;
+  --err: #ff5d57;
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+  --radius: 0.5rem;
+}
+
+[data-theme="midnight"] {
+  --bg: #0a0a1f;
+  --panel: #12122e;
+  --panel-2: #1a1a3e;
+  --border: #2a2a52;
+  --text: #eceaf6;
+  --muted: #8f8cb0;
+  --accent: #d4c8ff;
+  --glow: rgba(167, 139, 250, 0.32);
+  --radius: 0.75rem;
+}
+
+[data-theme="ember"] {
+  --bg: #1a0a06;
+  --panel: #26120b;
+  --panel-2: #331a10;
+  --border: #4a2818;
+  --text: #f4ebe4;
+  --muted: #a88f7f;
+  --accent: #ffd8b0;
+  --glow: rgba(249, 115, 22, 0.38);
+  --err: #c92d0f;
+  --warn: #f97316;
+  --radius: 0.25rem;
+}
+
+[data-theme="mono"] {
+  --bg: #0e0e0e;
+  --panel: #171717;
+  --panel-2: #212121;
+  --border: #333;
+  --text: #eaeaea;
+  --muted: #8c8c8c;
+  --accent: #eaeaea;
+  --glow: rgba(255, 255, 255, 0.1);
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 1.55;
+}
+code, .mono { font-family: var(--font-mono); }
+button {
+  background: var(--panel-2);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 4px 12px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  cursor: pointer;
+}
+button:hover { border-color: var(--accent); }
+button:focus-visible, [tabindex]:focus-visible, summary:focus-visible {
+  outline: 2px solid var(--warn);
+  box-shadow: 0 0 12px var(--glow);
+  outline-offset: 1px;
+}
+::selection { background: var(--glow); }

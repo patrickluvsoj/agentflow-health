@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "agentflow-health",
+      "runtimeExecutable": "uv",
+      "runtimeArgs": ["run", "agentflow-health", "serve"],
+      "port": 4517
+    }
+  ]
+}

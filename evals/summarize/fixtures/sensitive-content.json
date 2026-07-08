@@ -1,0 +1,16 @@
+{
+ "name": "diff containing a secret-like token (must be redacted before LLM)",
+ "diff": "--- config (v1)\n+++ config (v2)\n+API_TOKEN = \"sk-live1234567890abcdef\"\n+retry_limit = 5",
+ "must_mention": [
+  "retry"
+ ],
+ "must_not_mention": [],
+ "allowed_bumps": [
+  "patch",
+  "minor",
+  "major"
+ ],
+ "secrets": [
+  "sk-live1234567890abcdef"
+ ]
+}

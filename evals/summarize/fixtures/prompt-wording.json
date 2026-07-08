@@ -1,0 +1,16 @@
+{
+ "name": "skill prompt wording change",
+ "diff": "--- SKILL.md (v1)\n+++ SKILL.md (v2)\n-Collect 5 sources per topic.\n+Collect 8 sources per topic and cite each one inline.",
+ "must_mention": [
+  "8 sources"
+ ],
+ "must_not_mention": [
+  "timeout",
+  "model change"
+ ],
+ "allowed_bumps": [
+  "patch",
+  "minor"
+ ],
+ "secrets": []
+}

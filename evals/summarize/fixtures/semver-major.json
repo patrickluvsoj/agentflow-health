@@ -1,0 +1,15 @@
+{
+ "name": "output contract change",
+ "diff": "--- runner.py (v3)\n+++ runner.py (v4)\n-OUTPUT_FORMAT = \"markdown\"\n+OUTPUT_FORMAT = \"json\"\n-def write_note(text):\n+def write_note(payload: dict):",
+ "must_mention": [
+  "json"
+ ],
+ "must_not_mention": [
+  "security fix"
+ ],
+ "allowed_bumps": [
+  "major",
+  "minor"
+ ],
+ "secrets": []
+}

@@ -1,0 +1,13 @@
+{
+ "name": "output path moved",
+ "diff": "--- gate.py (v1)\n+++ gate.py (v2)\n-VAULT = HOME / \"Documents/Obsidian Vault/Old analysis\"\n+VAULT = HOME / \"Documents/Obsidian Vault/Investment analysis\"",
+ "must_mention": [
+  "Investment analysis"
+ ],
+ "must_not_mention": [],
+ "allowed_bumps": [
+  "patch",
+  "minor"
+ ],
+ "secrets": []
+}
