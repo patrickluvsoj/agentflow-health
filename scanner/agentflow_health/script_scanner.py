@@ -8,8 +8,10 @@ from .skill_scanner import file_hash
 
 # Absolute paths and $HOME-ish paths appearing in script/prompt text.
 _PATH_RE = re.compile(r"(?:/Users/[^\s'\"`,)\]}]+|~/[^\s'\"`,)\]}]+)")
+# Python-style home-anchored constructions: HOME / "Documents/..." or Path.home() / '...'
+_HOME_CONSTRUCT_RE = re.compile(r"(?:Path\.home\(\)|\bHOME\b)\s*/\s*[\"']([^\"']{4,})[\"']")
 # Generic paths that appear everywhere and carry no lineage signal.
-_GENERIC_PARTS = ("/bin/", "/usr/", "/opt/", "site-packages", "/tmp/", "node_modules")
+_GENERIC_PARTS = ("/bin/", "/usr/", "/opt/", "site-packages", "/tmp/", "node_modules", "/.local/", "/.env")
 
 
 def resolve_script_ref(scripts_dir: Path, script_name: str | None) -> dict | None:
@@ -31,6 +33,13 @@ def extract_paths(text: str | None) -> set[str]:
     out: set[str] = set()
     for m in _PATH_RE.finditer(text):
         p = m.group(0).rstrip(".:;")
+        if any(g in p for g in _GENERIC_PARTS):
+            continue
+        out.add(p)
+    home = str(Path.home())
+    for m in _HOME_CONSTRUCT_RE.finditer(text):
+        rel = m.group(1).strip("/")
+        p = f"{home}/{rel}"
         if any(g in p for g in _GENERIC_PARTS):
             continue
         out.add(p)

@@ -89,3 +89,12 @@ def test_redactor_counts_only_no_values():
     assert r.applied == 1
     assert "abcdef1234567890xyz" not in out
     assert REDACTED not in out  # REDACTED label is for UI fields, not inline text
+
+
+def test_extract_paths_home_constructions():
+    from pathlib import Path
+    text = 'VAULT_DIR = HOME / "Documents/Obsidian Vault/Investment analysis"\nX = Path.home() / \'.hermes/scripts/watchlist.json\''
+    paths = extract_paths(text)
+    home = str(Path.home())
+    assert f"{home}/Documents/Obsidian Vault/Investment analysis" in paths
+    assert f"{home}/.hermes/scripts/watchlist.json" in paths
