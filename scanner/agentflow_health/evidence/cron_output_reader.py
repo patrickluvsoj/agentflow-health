@@ -15,6 +15,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from ..redaction import redact_text
+
 _HEADER_RE = re.compile(r"^#\s*Cron Job:\s*(?P<name>.*?)(?:\s*\((?P<status>[A-Z ]+)\))?\s*$", re.MULTILINE)
 _RUNTIME_RE = re.compile(r"\*\*Run Time:\*\*\s*([0-9]{4}-[0-9]{2}-[0-9]{2}[ T][0-9:]{5,8})")
 _ERROR_LINE_RE = re.compile(
@@ -67,7 +69,8 @@ def parse_cron_output(path: Path) -> dict:
                 best = stripped
                 if "Error" in stripped and ":" in stripped:
                     break
-        error = {"message": (best or "run failed (see record)")[:500], "failing_step_index": None}
+        message, _ = redact_text((best or "run failed (see record)")[:500])
+        error = {"message": message, "failing_step_index": None}
 
     return {
         "run_id": run_id,

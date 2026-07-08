@@ -2,12 +2,14 @@
 
 The scanner proposes; the user confirms by setting status: confirmed (or edits)
 in .agentflow-health/workflows/<id>.json. Confirmed definitions are the source
-of truth; proposals never auto-apply. A rescan that would regroup differently
-marks an edited proposal stale rather than overwriting it.
+of truth; proposals never auto-apply, and the scanner NEVER overwrites an
+existing definition file — a rescan that would regroup differently simply
+skips groupings already covered by (or colliding with) existing files.
 """
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
 from .script_scanner import extract_paths, script_referenced_paths
@@ -108,8 +110,13 @@ def load_definitions(workflows_dir: Path) -> list[dict]:
     for f in sorted(workflows_dir.glob("*.json")):
         try:
             out.append(json.loads(f.read_text()))
-        except (OSError, json.JSONDecodeError):
-            continue
+        except OSError as e:
+            print(f"[agentflow-health] WARNING: unreadable workflow definition {f.name}: {e}", file=sys.stderr)
+        except json.JSONDecodeError as e:
+            # never skip silently — a definition with a comment or trailing comma
+            # would otherwise just quietly fail to group
+            print(f"[agentflow-health] WARNING: workflow definition {f.name} is not strict JSON "
+                  f"and was ignored ({e.msg} at line {e.lineno})", file=sys.stderr)
     return out
 
 
@@ -123,6 +130,9 @@ def write_proposals(workflows_dir: Path, proposals: list[dict]) -> int:
         key = frozenset(prop["process_ids"])
         if any(key <= c or c <= key for c in covered if c):
             continue  # an existing definition already covers (or is covered by) this grouping
-        (workflows_dir / f"{prop['workflow_id']}.json").write_text(json.dumps(prop, indent=2))
+        target = workflows_dir / f"{prop['workflow_id']}.json"
+        if target.exists():
+            continue  # never overwrite an existing definition file, whatever its content
+        target.write_text(json.dumps(prop, indent=2))
         written += 1
     return written

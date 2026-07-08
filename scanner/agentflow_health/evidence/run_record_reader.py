@@ -13,6 +13,7 @@ import jsonschema
 
 from .. import RUN_RECORD_SCHEMA_VERSION
 from ..config import load_schema
+from ..redaction import redact_text
 
 _validator: jsonschema.Validator | None = None
 
@@ -57,19 +58,22 @@ def parse_run_record(path: Path) -> dict:
         status = s.get("status", "unknown")
         if status == "error":
             failing = i
+        raw_detail = (s.get("detail") or "")[:300]
+        detail, n_red = redact_text(raw_detail)
         steps.append({
             "index": i,
             "kind": "script",
             "name": s.get("name", f"step {i + 1}"),
             "status": status,
             "duration_s": s.get("duration_s"),
-            "detail": (s.get("detail") or "")[:300] or None,
-            "redacted": False,
+            "detail": detail or None,
+            "redacted": n_red > 0,
         })
     err = data.get("error")
     error = None
     if err and isinstance(err, dict):
-        error = {"message": err.get("message", "run failed"), "failing_step_index": failing}
+        message, _ = redact_text(err.get("message", "run failed")[:500])
+        error = {"message": message, "failing_step_index": failing}
     return {
         "run_id": data["run_id"],
         "process_id": data.get("process_id", process_id),

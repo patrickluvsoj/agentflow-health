@@ -1,4 +1,10 @@
-"""CLI: agentflow-health scan | serve | report | summarize (decision E4)."""
+"""CLI: agentflow-health scan | serve | report | summarize (decision E4).
+
+Global flags (--profile, --sessions-dir, --out) are accepted both before and
+after the subcommand: they live on the root parser with real defaults, and on
+each subparser via a SUPPRESS-defaulted parent so a post-subcommand occurrence
+overrides without a subparser default clobbering the root value.
+"""
 from __future__ import annotations
 
 import argparse
@@ -18,23 +24,34 @@ def _cfg(args) -> ScanConfig:
     )
 
 
+def _add_global_args(parser: argparse.ArgumentParser, suppress: bool) -> None:
+    d = argparse.SUPPRESS if suppress else None
+    parser.add_argument("--profile", help="Hermes profile path",
+                        **({"default": d} if suppress else {"default": str(DEFAULT_PROFILE)}))
+    parser.add_argument("--sessions-dir", help="Hermes sessions dir",
+                        **({"default": d} if suppress else {"default": str(DEFAULT_SESSIONS_DIR)}))
+    parser.add_argument("--out", help="output store",
+                        **({"default": d} if suppress else {"default": str(Path.cwd() / ".agentflow-health")}))
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="agentflow-health",
                                      description="Hermes Agentic Workflow Debugger — scanner + local dashboard")
-    parser.add_argument("--profile", default=str(DEFAULT_PROFILE), help="Hermes profile path")
-    parser.add_argument("--sessions-dir", default=str(DEFAULT_SESSIONS_DIR), help="Hermes sessions dir")
-    parser.add_argument("--out", default=str(Path.cwd() / ".agentflow-health"), help="output store")
+    _add_global_args(parser, suppress=False)
+    common = argparse.ArgumentParser(add_help=False)
+    _add_global_args(common, suppress=True)
+
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p_scan = sub.add_parser("scan", help="scan the profile into versioned JSON manifests")
+    p_scan = sub.add_parser("scan", parents=[common], help="scan the profile into versioned JSON manifests")
     p_scan.add_argument("--full", action="store_true", help="bypass the evidence cache (E8)")
 
-    p_serve = sub.add_parser("serve", help="serve the dashboard on localhost")
+    p_serve = sub.add_parser("serve", parents=[common], help="serve the dashboard on localhost")
     p_serve.add_argument("--port", type=int, default=4517)
 
-    sub.add_parser("report", help="export a redacted static HTML report")
+    sub.add_parser("report", parents=[common], help="export a redacted static HTML report")
 
-    p_sum = sub.add_parser("summarize", help="AI change summary for one version record (on demand)")
+    p_sum = sub.add_parser("summarize", parents=[common], help="AI change summary for one version record (on demand)")
     p_sum.add_argument("--process", required=True)
     p_sum.add_argument("--version", required=True)
 

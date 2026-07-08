@@ -23,7 +23,7 @@ from .evidence.run_record_reader import read_run_records
 from .evidence.session_reader import read_session_runs
 from .lineage_linker import build_workflow_runs
 from .proposer import load_definitions, propose_groupings, write_proposals
-from .redaction import Redactor
+from .redaction import Redactor, redact_text
 from .skill_scanner import file_hash, resolve_skill_ref
 from .script_scanner import resolve_script_ref
 from .snapshot_store import SnapshotStore, workflow_snapshot_entry
@@ -40,14 +40,29 @@ def _log(msg: str) -> None:
     print(f"[agentflow-health] {msg}", file=sys.stderr)
 
 
+# richer evidence wins when two sources describe the same run instant
+_EVIDENCE_RANK = {"run_record": 0, "session": 1, "cron_output": 2, "cron_state": 3, "state_file": 3}
+
+
 def _dedupe_runs(runs: list[dict], state_run: dict | None) -> list[dict]:
-    """Merge evidence sources; drop the jobs-state run if a richer source covers the same start time."""
+    """Merge evidence sources: one run per start-minute, keeping the richest source
+    (run_record > session > cron_output > jobs state). Undated runs are kept as-is."""
     def day_minute(ts: str | None) -> str:
         return (ts or "")[:16]
-    seen = {day_minute(r.get("started_at")) for r in runs if r.get("started_at")}
-    out = list(runs)
-    if state_run is not None and day_minute(state_run.get("started_at")) not in seen:
-        out.append(state_run)
+
+    if state_run is not None:
+        runs = runs + [state_run]
+    best: dict[str, dict] = {}
+    undated: list[dict] = []
+    for r in runs:
+        key = day_minute(r.get("started_at"))
+        if not key:
+            undated.append(r)
+            continue
+        cur = best.get(key)
+        if cur is None or _EVIDENCE_RANK.get(r["evidence"]["source"], 9) < _EVIDENCE_RANK.get(cur["evidence"]["source"], 9):
+            best[key] = r
+    out = list(best.values()) + undated
     out.sort(key=lambda r: r.get("started_at") or "", reverse=True)
     return out
 
@@ -151,6 +166,9 @@ def build_process(job: dict, cfg: ScanConfig, cache: EvidenceCache) -> tuple[dic
     cronout_runs = read_cron_output_runs(cfg.cron_output_dir, pid, cache)
 
     state_run = None
+    state_error = None
+    if jmeta.get("last_error"):
+        state_error, _ = redact_text(jmeta["last_error"][:500])
     if jmeta.get("last_run_at"):
         state_run = {
             "run_id": f"state-{pid}-{jmeta['last_run_at'][:19]}",
@@ -158,7 +176,7 @@ def build_process(job: dict, cfg: ScanConfig, cache: EvidenceCache) -> tuple[dic
             "started_at": jmeta["last_run_at"],
             "ended_at": None,
             "status": {"ok": "ok", "error": "error"}.get(jmeta.get("last_status"), "unknown"),
-            "error": {"message": jmeta["last_error"][:500], "failing_step_index": None} if jmeta.get("last_error") else None,
+            "error": {"message": state_error, "failing_step_index": None} if state_error else None,
             "evidence": {"source": "cron_state", "path": str(cfg.jobs_file), "legacy": True},
             "trace": None,
             "io": {"inputs": [], "outputs": []},
@@ -168,15 +186,15 @@ def build_process(job: dict, cfg: ScanConfig, cache: EvidenceCache) -> tuple[dic
     runs = _dedupe_runs(record_runs + session_runs + cronout_runs, state_run)
 
     # the freshest evidence wins the error message: overlay jobs-state error on the latest run if richer detail exists there
-    if runs and state_run and jmeta.get("last_error"):
+    if runs and state_run and state_error:
         latest = runs[0]
         if latest.get("started_at", "")[:16] == (jmeta.get("last_run_at") or "")[:16] and latest is not state_run:
             if latest.get("status") != "error":
                 latest["status"] = "error"
             existing = (latest.get("error") or {}).get("message", "")
-            if len(jmeta["last_error"]) > len(existing):
+            if len(state_error) > len(existing):
                 latest["error"] = {
-                    "message": jmeta["last_error"][:500],
+                    "message": state_error,
                     "failing_step_index": (latest.get("error") or {}).get("failing_step_index"),
                 }
 
@@ -294,6 +312,8 @@ def run_scan(cfg: ScanConfig) -> dict:
     snapshot_store = SnapshotStore(cfg.snapshots_dir)
 
     _log(f"scanning profile {cfg.profile}")
+    if not cfg.profile.is_dir():
+        _log(f"WARNING: profile path does not exist: {cfg.profile} — the scan will be empty and partial")
     jobs, cron_findings = load_jobs(cfg.jobs_file)
     partial = any(f["severity"] == "critical" for f in cron_findings)
 

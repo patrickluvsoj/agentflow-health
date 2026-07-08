@@ -95,8 +95,9 @@ def make_handler(cfg: ScanConfig, token: str):
                 def _run():
                     try:
                         subprocess.run(
-                            [sys.executable, "-m", "agentflow_health.cli", "scan",
-                             "--profile", str(cfg.profile), "--out", str(cfg.out_dir)],
+                            [sys.executable, "-m", "agentflow_health.cli",
+                             "--profile", str(cfg.profile), "--sessions-dir", str(cfg.sessions_dir),
+                             "--out", str(cfg.out_dir), "scan"],
                             timeout=600, cwd=str(REPO_ROOT),
                         )
                     finally:
@@ -116,8 +117,8 @@ def make_handler(cfg: ScanConfig, token: str):
                     self._json(400, {"error": "process_id and version required"})
                     return
                 result = subprocess.run(
-                    [sys.executable, "-m", "agentflow_health.cli", "summarize",
-                     "--process", str(proc_id), "--version", str(version), "--out", str(cfg.out_dir)],
+                    [sys.executable, "-m", "agentflow_health.cli", "--out", str(cfg.out_dir),
+                     "summarize", "--process", str(proc_id), "--version", str(version)],
                     capture_output=True, text=True, timeout=120, cwd=str(REPO_ROOT),
                 )
                 try:

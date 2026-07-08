@@ -1,12 +1,12 @@
 # agentflow-health — clone-and-run (decision E4)
 PROFILE ?= $(HOME)/.hermes/profiles/daily
 
-setup:            ## install python + node deps
+setup:            ## install deps + build the dashboard
 	uv sync
-	cd dashboard && pnpm install
+	cd dashboard && pnpm install && pnpm build
 
 scan:             ## scan the Hermes profile into .agentflow-health/
-	uv run agentflow-health scan --profile $(PROFILE)
+	uv run agentflow-health --profile $(PROFILE) scan
 
 serve:            ## serve dashboard + manifests on localhost
 	uv run agentflow-health serve
