@@ -1,0 +1,229 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentflow-health.local/schema/manifest.schema.json",
+  "title": "WorkflowManifest",
+  "type": "object",
+  "required": ["schema_version", "workflow_id", "name", "source_system", "status", "processes", "data_nodes", "edges", "health_findings", "scanner_metadata"],
+  "properties": {
+    "schema_version": { "const": "0.2" },
+    "workflow_id": { "type": "string" },
+    "name": { "type": "string" },
+    "summary": { "type": ["string", "null"] },
+    "source_system": { "enum": ["hermes_cron", "hermes_chat", "manual"] },
+    "definition_status": { "enum": ["confirmed", "proposed", "single"] },
+    "status": { "enum": ["error", "warning", "unknown", "ok"] },
+    "owner": { "type": ["string", "null"] },
+    "anchor_process_id": { "type": ["string", "null"] },
+    "primary_skill": { "type": ["string", "null"] },
+    "processes": { "type": "array", "items": { "$ref": "#/$defs/Process" } },
+    "data_nodes": { "type": "array", "items": { "$ref": "#/$defs/DataNode" } },
+    "edges": { "type": "array", "items": { "$ref": "#/$defs/Edge" } },
+    "workflow_runs": { "type": "array", "items": { "$ref": "#/$defs/WorkflowRun" } },
+    "health_findings": { "type": "array", "items": { "$ref": "#/$defs/HealthFinding" } },
+    "what_changed": { "type": ["object", "null"] },
+    "last_known_good": { "type": ["object", "null"] },
+    "scanner_metadata": { "$ref": "#/$defs/ScannerMetadata" }
+  },
+  "$defs": {
+    "Process": {
+      "type": "object",
+      "required": ["process_id", "type", "name", "status", "definition_refs", "runs"],
+      "properties": {
+        "process_id": { "type": "string" },
+        "type": { "enum": ["cron", "skill", "script"] },
+        "name": { "type": "string" },
+        "status": { "enum": ["error", "warning", "unknown", "ok", "never_run"] },
+        "schedule": { "type": ["string", "null"] },
+        "next_run_at": { "type": ["string", "null"] },
+        "definition_refs": { "type": "array", "items": { "$ref": "#/$defs/DefinitionRef" } },
+        "referenced_skills": { "type": "array", "items": { "$ref": "#/$defs/SkillRef" } },
+        "runtime": { "type": "object" },
+        "current_version": { "type": ["string", "null"] },
+        "versions": { "type": "array", "items": { "$ref": "#/$defs/VersionRecord" } },
+        "runs": { "type": "array", "items": { "$ref": "#/$defs/ProcessRun" } },
+        "conforming": { "type": "boolean" }
+      }
+    },
+    "DefinitionRef": {
+      "type": "object",
+      "required": ["kind", "path", "exists"],
+      "properties": {
+        "kind": { "enum": ["skill", "script", "cron_prompt", "config"] },
+        "path": { "type": ["string", "null"] },
+        "exists": { "type": ["boolean", "null"] },
+        "hash": { "type": ["string", "null"] },
+        "version_label": { "type": ["string", "null"] }
+      }
+    },
+    "SkillRef": {
+      "type": "object",
+      "required": ["name"],
+      "properties": {
+        "name": { "type": "string" },
+        "path": { "type": ["string", "null"] },
+        "exists": { "type": ["boolean", "null"] },
+        "version": { "type": ["string", "null"] }
+      }
+    },
+    "VersionRecord": {
+      "type": "object",
+      "required": ["version", "hash", "detected_at"],
+      "properties": {
+        "version": { "type": "string" },
+        "hash": { "type": "string" },
+        "detected_at": { "type": "string" },
+        "semver_label": { "type": ["string", "null"] },
+        "diff": { "type": ["string", "null"] },
+        "diff_stat": { "type": ["string", "null"] },
+        "ai_summary": { "type": ["string", "null"] },
+        "ai_semver_suggestion": { "type": ["string", "null"] },
+        "ai_model": { "type": ["string", "null"] },
+        "ai_generated_at": { "type": ["string", "null"] }
+      }
+    },
+    "ProcessRun": {
+      "type": "object",
+      "required": ["run_id", "process_id", "status", "evidence"],
+      "properties": {
+        "run_id": { "type": "string" },
+        "process_id": { "type": "string" },
+        "started_at": { "type": ["string", "null"] },
+        "ended_at": { "type": ["string", "null"] },
+        "status": { "enum": ["ok", "error", "unknown", "running"] },
+        "error": {
+          "type": ["object", "null"],
+          "properties": {
+            "message": { "type": "string" },
+            "failing_step_index": { "type": ["integer", "null"] }
+          }
+        },
+        "evidence": {
+          "type": "object",
+          "required": ["source"],
+          "properties": {
+            "source": { "enum": ["run_record", "session", "cron_output", "cron_state", "state_file"] },
+            "path": { "type": ["string", "null"] },
+            "legacy": { "type": "boolean" }
+          }
+        },
+        "trace": { "$ref": "#/$defs/SessionTrace" },
+        "io": {
+          "type": "object",
+          "properties": {
+            "inputs": { "type": "array", "items": { "$ref": "#/$defs/ArtifactObservation" } },
+            "outputs": { "type": "array", "items": { "$ref": "#/$defs/ArtifactObservation" } }
+          }
+        }
+      }
+    },
+    "ArtifactObservation": {
+      "type": "object",
+      "required": ["path"],
+      "properties": {
+        "path": { "type": "string" },
+        "exists": { "type": ["boolean", "null"] },
+        "redacted": { "type": "boolean" }
+      }
+    },
+    "SessionTrace": {
+      "type": ["object", "null"],
+      "properties": {
+        "steps": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["index", "name", "status"],
+            "properties": {
+              "index": { "type": "integer" },
+              "kind": { "enum": ["tool_call", "message", "script", "unknown"] },
+              "name": { "type": "string" },
+              "status": { "enum": ["ok", "error", "unknown"] },
+              "duration_s": { "type": ["number", "null"] },
+              "detail": { "type": ["string", "null"] },
+              "redacted": { "type": "boolean" }
+            }
+          }
+        },
+        "failing_step_index": { "type": ["integer", "null"] },
+        "badges": { "type": "array", "items": { "enum": ["delegation", "kanban"] } },
+        "message_count": { "type": ["integer", "null"] },
+        "model": { "type": ["string", "null"] }
+      }
+    },
+    "DataNode": {
+      "type": "object",
+      "required": ["node_id", "label", "kind", "state"],
+      "properties": {
+        "node_id": { "type": "string" },
+        "label": { "type": "string" },
+        "kind": { "enum": ["file", "dir", "json_state", "document", "external", "config"] },
+        "path": { "type": ["string", "null"] },
+        "path_pattern": { "type": ["string", "null"] },
+        "external_ref": { "type": ["object", "null"] },
+        "state": { "enum": ["exists", "missing", "stale", "unverified", "unknown"] },
+        "size": { "type": ["integer", "null"] },
+        "mtime": { "type": ["string", "null"] },
+        "redacted": { "type": "boolean" }
+      }
+    },
+    "Edge": {
+      "type": "object",
+      "required": ["from", "to"],
+      "properties": {
+        "from": { "type": "string" },
+        "to": { "type": "string" }
+      }
+    },
+    "WorkflowRun": {
+      "type": "object",
+      "required": ["workflow_run_id", "anchor_process_id", "anchor_run_id", "status", "links"],
+      "properties": {
+        "workflow_run_id": { "type": "string" },
+        "anchor_process_id": { "type": "string" },
+        "anchor_run_id": { "type": "string" },
+        "status": { "enum": ["ok", "error", "in_progress", "broken", "unknown"] },
+        "started_at": { "type": ["string", "null"] },
+        "ended_at": { "type": ["string", "null"] },
+        "links": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["process_id", "link"],
+            "properties": {
+              "process_id": { "type": "string" },
+              "run_id": { "type": ["string", "null"] },
+              "link": { "enum": ["anchor", "linked", "assumed", "missing"] }
+            }
+          }
+        }
+      }
+    },
+    "HealthFinding": {
+      "type": "object",
+      "required": ["finding_id", "type", "severity", "message"],
+      "properties": {
+        "finding_id": { "type": "string" },
+        "type": { "enum": ["missing_source", "parse_error", "missing_artifact", "stale_artifact", "missing_definition", "non_conforming_process", "definition_drift", "attribution", "partial_scan", "security", "never_run"] },
+        "severity": { "enum": ["critical", "warning", "info"] },
+        "message": { "type": "string" },
+        "path": { "type": ["string", "null"] },
+        "process_id": { "type": ["string", "null"] }
+      }
+    },
+    "ScannerMetadata": {
+      "type": "object",
+      "required": ["scanner_version", "scanned_at", "profile_path"],
+      "properties": {
+        "scanner_version": { "type": "string" },
+        "scanned_at": { "type": "string" },
+        "profile_path": { "type": "string" },
+        "connector": { "type": "string" },
+        "partial": { "type": "boolean" },
+        "evidence_reused": { "type": ["integer", "null"] },
+        "evidence_derived": { "type": ["integer", "null"] },
+        "redactions_applied": { "type": ["integer", "null"] },
+        "profile_theme": { "type": ["string", "null"] }
+      }
+    }
+  }
+}

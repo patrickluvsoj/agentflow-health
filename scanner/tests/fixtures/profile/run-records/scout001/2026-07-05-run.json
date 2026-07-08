@@ -1,0 +1,18 @@
+{
+  "schema_version": "0.1",
+  "run_id": "scout-20260705",
+  "process_id": "scout001",
+  "started_at": "2026-07-05T20:01:17",
+  "ended_at": "2026-07-05T20:02:00",
+  "status": "ok",
+  "steps": [
+    {"name": "load_watchlist", "status": "ok", "duration_s": 1.2},
+    {"name": "validate_tickers", "status": "ok", "duration_s": 8.4},
+    {"name": "write_proposals", "status": "ok", "duration_s": 0.3}
+  ],
+  "error": null,
+  "inputs": ["/Users/testuser/vault/watchlist.json"],
+  "outputs": ["/Users/testuser/vault/watchlist.json"],
+  "model": null,
+  "toolsets": ["terminal"]
+}

@@ -1,0 +1,1 @@
+{"session_id": "20260703_090000_ef34gh", "model": "claude", "platform": "chat", "session_start": "2026-07-03T09:00:00", "last_updated": "2026-07-03T09:05:00", "message_count": 2, "messages": [{"role": "user", "content": "check my google-workspace calendar and obsidian notes"}, {"role": "assistant", "content": "done"}]}
