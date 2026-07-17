@@ -1,5 +1,15 @@
 /* AUTO-GENERATED from /schema — run `pnpm gen:types`. Do not edit. */
 
+export type StageId = string;
+export type Role = "source" | "transform" | "controller" | "worker" | "producer" | "submitter" | "monitor";
+export type Gating = {
+  state: "enabled" | "disabled" | "approval_required" | "blocked" | "unknown";
+  reason?: string | null;
+} & Gating1;
+export type Gating1 = {
+  state: "enabled" | "disabled" | "approval_required" | "blocked" | "unknown";
+  reason?: string | null;
+} | null;
 export type ExternalRef = ExternalRef1 & {
   system: string;
   url_or_id?: string;
@@ -24,10 +34,29 @@ export interface WorkflowDefinition {
   chat_process_id?: string | null;
   detached_sessions?: string[];
   process_ids: string[];
+  declared_processes?: DeclaredProcess[];
   anchor_process_id?: string | null;
   data_nodes: DataNode[];
   edges: Edge[];
   proposed_reason?: string[];
+}
+export interface DeclaredProcess {
+  process_id: StageId;
+  type: "stage";
+  name: string;
+  role: Role;
+  definition_refs: DefinitionRef[];
+  referenced_skills: string[];
+  enabled: boolean;
+  gating: Gating;
+  evidence_contract: EvidenceContract;
+}
+export interface DefinitionRef {
+  kind: "skill" | "script" | "cron_prompt" | "config";
+  path: string;
+}
+export interface EvidenceContract {
+  source: "run_record";
 }
 export interface DataNode {
   node_id: string;
@@ -42,4 +71,7 @@ export interface DataNode {
 export interface Edge {
   from: string;
   to: string;
+  provenance?: "definition" | "legacy_definition" | "inferred" | "runtime";
+  confidence?: "high" | "medium" | "low" | "unknown";
+  direction_status?: "confirmed" | "inferred" | "unresolved";
 }

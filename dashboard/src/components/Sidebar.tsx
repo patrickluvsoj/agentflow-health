@@ -10,6 +10,7 @@ function Row({ w, selected, onSelect }: { w: IndexWorkflow; selected: boolean; o
     <InteractiveRow
       ariaLabel={`${w.name} workflow`}
       selected={selected}
+      ariaCurrent={selected ? "page" : undefined}
       className="sidebar-row"
       onActivate={() => onSelect(w.workflow_id)}
     >
@@ -58,13 +59,29 @@ export function Sidebar({ index, selected, onSelect }: {
   index: ScanIndex; selected: string | null; onSelect: (id: string) => void;
 }) {
   const buckets = sortWorkflowBuckets(index.workflows);
+  const profileName = index.profile_path.split("/").filter(Boolean).at(-1) ?? "profile";
   return (
     <nav className="sidebar" aria-label="Workflows" tabIndex={0}>
       <div className="sidebar-title">
-        <div>Hermes Workflow Debugger</div>
-        <MetadataLine>WORKFLOWS · {index.workflows.length}</MetadataLine>
+        <div>Hermes Workflow Health</div>
+        <MetadataLine>SCANNED PROFILE · {profileName.toUpperCase()}</MetadataLine>
       </div>
-      {buckets.map((bucket) => <Group key={bucket.id} bucket={bucket} selected={selected} onSelect={onSelect} />)}
+      <select
+        className="workflow-selector mono"
+        aria-label="Select workflow"
+        value={selected ?? ""}
+        onChange={(event) => onSelect(event.target.value)}
+      >
+        {!selected && <option value="" disabled>Select a workflow</option>}
+        {buckets.flatMap((bucket) => bucket.items.map((workflow) => (
+          <option key={workflow.workflow_id} value={workflow.workflow_id}>
+            {bucket.title} · {workflow.name}
+          </option>
+        )))}
+      </select>
+      <div className="sidebar-buckets">
+        {buckets.map((bucket) => <Group key={bucket.id} bucket={bucket} selected={selected} onSelect={onSelect} />)}
+      </div>
     </nav>
   );
 }

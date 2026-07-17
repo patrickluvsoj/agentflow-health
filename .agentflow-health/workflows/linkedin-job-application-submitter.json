@@ -1,7 +1,7 @@
 {
   "workflow_id": "linkedin-job-application-submitter",
   "name": "LinkedIn Job Pipeline",
-  "summary": "Source, score, tailor, submit, and evaluate high-fit roles. Release 1 composes the real sourcing, applier, and evaluation crons. Internal controller, worker, resume, ATS, and Mark Applied stages are not instrumented yet and remain represented only by state and data nodes.",
+  "summary": "Source, score, tailor, submit, and evaluate high-fit roles. Release 2 declares and instruments sourcing, selection, leasing, resume lineage, worker, handoff, submission, Mark Applied, durable finalization, and resume evaluation with metadata-only profile-local evidence.",
   "status": "confirmed",
   "source_system": "hermes_cron",
   "owner": "daily-profile",
@@ -11,6 +11,278 @@
     "ed68199b34b1",
     "a2a0bc92a318",
     "8245cdc36213"
+  ],
+  "declared_processes": [
+    {
+      "process_id": "stage:linkedin-source-collection",
+      "type": "stage",
+      "name": "LinkedIn source collection",
+      "role": "source",
+      "definition_refs": [
+        {
+          "kind": "script",
+          "path": "cron_linkedin_job_sourcing.py"
+        }
+      ],
+      "referenced_skills": [
+        "linkedin-job-sourcing"
+      ],
+      "enabled": true,
+      "gating": {
+        "state": "approval_required",
+        "reason": "Execution remains controlled by the profile-local sourcing deployment document."
+      },
+      "evidence_contract": {
+        "source": "run_record"
+      }
+    },
+    {
+      "process_id": "stage:linkedin-source-scoring",
+      "type": "stage",
+      "name": "LinkedIn source scoring",
+      "role": "transform",
+      "definition_refs": [
+        {
+          "kind": "script",
+          "path": "cron_linkedin_job_sourcing.py"
+        }
+      ],
+      "referenced_skills": [
+        "linkedin-job-sourcing"
+      ],
+      "enabled": true,
+      "gating": {
+        "state": "approval_required",
+        "reason": "Scoring runs only in an explicitly authorized full sourcing mode."
+      },
+      "evidence_contract": {
+        "source": "run_record"
+      }
+    },
+    {
+      "process_id": "stage:linkedin-application-selection",
+      "type": "stage",
+      "name": "Application selection",
+      "role": "controller",
+      "definition_refs": [
+        {
+          "kind": "script",
+          "path": "linkedin_job_applier_controller.py"
+        }
+      ],
+      "referenced_skills": [
+        "linkedin-saved-job-applier"
+      ],
+      "enabled": true,
+      "gating": {
+        "state": "approval_required",
+        "reason": "Selection is bounded by the approved scheduled applier policy."
+      },
+      "evidence_contract": {
+        "source": "run_record"
+      }
+    },
+    {
+      "process_id": "stage:linkedin-application-lease",
+      "type": "stage",
+      "name": "Application run lease",
+      "role": "controller",
+      "definition_refs": [
+        {
+          "kind": "script",
+          "path": "linkedin_job_applier_controller.py"
+        }
+      ],
+      "referenced_skills": [
+        "linkedin-saved-job-applier"
+      ],
+      "enabled": true,
+      "gating": {
+        "state": "enabled",
+        "reason": null
+      },
+      "evidence_contract": {
+        "source": "run_record"
+      }
+    },
+    {
+      "process_id": "stage:resume-tailoring",
+      "type": "stage",
+      "name": "Resume tailoring and lineage",
+      "role": "producer",
+      "definition_refs": [
+        {
+          "kind": "script",
+          "path": "agentflow_resume_evidence.py"
+        }
+      ],
+      "referenced_skills": [
+        "resume-tailoring",
+        "resume-tailoring-evidence-first"
+      ],
+      "enabled": true,
+      "gating": {
+        "state": "enabled",
+        "reason": null
+      },
+      "evidence_contract": {
+        "source": "run_record"
+      }
+    },
+    {
+      "process_id": "stage:linkedin-application-worker",
+      "type": "stage",
+      "name": "Application portal worker",
+      "role": "worker",
+      "definition_refs": [
+        {
+          "kind": "script",
+          "path": "linkedin_job_applier_controller.py"
+        },
+        {
+          "kind": "script",
+          "path": "linkedin_job_applier_worker.py"
+        }
+      ],
+      "referenced_skills": [
+        "linkedin-saved-job-applier"
+      ],
+      "enabled": true,
+      "gating": {
+        "state": "approval_required",
+        "reason": "Portal work remains bounded by the scheduled applier mutation gate."
+      },
+      "evidence_contract": {
+        "source": "run_record"
+      }
+    },
+    {
+      "process_id": "stage:linkedin-manual-handoff",
+      "type": "stage",
+      "name": "Manual handoff",
+      "role": "monitor",
+      "definition_refs": [
+        {
+          "kind": "script",
+          "path": "linkedin_job_applier_controller.py"
+        }
+      ],
+      "referenced_skills": [
+        "linkedin-saved-job-applier"
+      ],
+      "enabled": true,
+      "gating": {
+        "state": "enabled",
+        "reason": null
+      },
+      "evidence_contract": {
+        "source": "run_record"
+      }
+    },
+    {
+      "process_id": "stage:linkedin-application-submit",
+      "type": "stage",
+      "name": "ATS submission",
+      "role": "submitter",
+      "definition_refs": [
+        {
+          "kind": "script",
+          "path": "linkedin_job_applier_controller.py"
+        },
+        {
+          "kind": "script",
+          "path": "linkedin_job_applier_worker.py"
+        }
+      ],
+      "referenced_skills": [
+        "linkedin-saved-job-applier"
+      ],
+      "enabled": true,
+      "gating": {
+        "state": "approval_required",
+        "reason": "Final submit remains subject to the applier safety contract."
+      },
+      "evidence_contract": {
+        "source": "run_record"
+      }
+    },
+    {
+      "process_id": "stage:linkedin-mark-applied",
+      "type": "stage",
+      "name": "LinkedIn Mark Applied",
+      "role": "submitter",
+      "definition_refs": [
+        {
+          "kind": "script",
+          "path": "linkedin_job_applier_controller.py"
+        },
+        {
+          "kind": "script",
+          "path": "linkedin_job_applier_worker.py"
+        }
+      ],
+      "referenced_skills": [
+        "linkedin-saved-job-applier"
+      ],
+      "enabled": true,
+      "gating": {
+        "state": "approval_required",
+        "reason": "Tracker mutation occurs only after the application outcome is durable."
+      },
+      "evidence_contract": {
+        "source": "run_record"
+      }
+    },
+    {
+      "process_id": "stage:linkedin-application-finalize",
+      "type": "stage",
+      "name": "Application run finalization",
+      "role": "controller",
+      "definition_refs": [
+        {
+          "kind": "script",
+          "path": "linkedin_job_applier_controller.py"
+        },
+        {
+          "kind": "script",
+          "path": "agentflow_applier_evidence.py"
+        }
+      ],
+      "referenced_skills": [
+        "linkedin-saved-job-applier"
+      ],
+      "enabled": true,
+      "gating": {
+        "state": "enabled",
+        "reason": null
+      },
+      "evidence_contract": {
+        "source": "run_record"
+      }
+    },
+    {
+      "process_id": "stage:resume-evaluation-monitor",
+      "type": "stage",
+      "name": "Resume evaluation monitor",
+      "role": "monitor",
+      "definition_refs": [
+        {
+          "kind": "script",
+          "path": "cron-resume-eval-detector.py"
+        }
+      ],
+      "referenced_skills": [
+        "resume-tailoring-eval-loop"
+      ],
+      "enabled": true,
+      "gating": {
+        "state": "enabled",
+        "reason": null
+      },
+      "evidence_contract": {
+        "source": "run_record"
+      }
+    }
   ],
   "data_nodes": [
     {
@@ -55,7 +327,7 @@
     },
     {
       "node_id": "data-applier-ledger-legacy",
-      "label": "Applications ledger · legacy global",
+      "label": "Applications ledger \u00b7 legacy global",
       "kind": "json_state",
       "path": "~/.hermes/state/linkedin-saved-job-applier/applications.jsonl",
       "state": "unknown",
@@ -63,7 +335,7 @@
     },
     {
       "node_id": "data-applier-state-legacy",
-      "label": "Applier checkpoints · legacy global",
+      "label": "Applier checkpoints \u00b7 legacy global",
       "kind": "dir",
       "path": "~/.hermes/state/linkedin-saved-job-applier",
       "state": "unknown",
@@ -71,7 +343,7 @@
     },
     {
       "node_id": "data-job-descriptions-legacy",
-      "label": "Job descriptions · legacy global",
+      "label": "Job descriptions \u00b7 legacy global",
       "kind": "dir",
       "path": "~/.hermes/state/linkedin-saved-job-applier/job_descriptions",
       "state": "unknown",
@@ -106,7 +378,7 @@
     },
     {
       "node_id": "data-ats",
-      "label": "External ATS portals · not instrumented",
+      "label": "External ATS portals \u00b7 not instrumented",
       "kind": "external",
       "external_ref": {
         "system": "ats",
@@ -127,15 +399,38 @@
     },
     {
       "from": "ed68199b34b1",
-      "to": "data-sourcing-run-state"
+      "to": "stage:linkedin-source-collection",
+      "provenance": "definition",
+      "confidence": "high",
+      "direction_status": "confirmed"
     },
     {
-      "from": "ed68199b34b1",
-      "to": "data-sourcing-runs"
+      "from": "stage:linkedin-source-collection",
+      "to": "data-sourcing-run-state",
+      "provenance": "definition",
+      "confidence": "high",
+      "direction_status": "confirmed"
     },
     {
-      "from": "ed68199b34b1",
-      "to": "data-tracker-index"
+      "from": "stage:linkedin-source-collection",
+      "to": "stage:linkedin-source-scoring",
+      "provenance": "definition",
+      "confidence": "high",
+      "direction_status": "confirmed"
+    },
+    {
+      "from": "stage:linkedin-source-scoring",
+      "to": "data-sourcing-runs",
+      "provenance": "definition",
+      "confidence": "high",
+      "direction_status": "confirmed"
+    },
+    {
+      "from": "stage:linkedin-source-scoring",
+      "to": "data-tracker-index",
+      "provenance": "definition",
+      "confidence": "high",
+      "direction_status": "confirmed"
     },
     {
       "from": "data-tracker-index",
@@ -176,6 +471,111 @@
     {
       "from": "8245cdc36213",
       "to": "data-resume-eval-state"
+    },
+    {
+      "from": "data-tracker-index",
+      "to": "stage:linkedin-application-selection",
+      "provenance": "definition",
+      "confidence": "high",
+      "direction_status": "confirmed"
+    },
+    {
+      "from": "a2a0bc92a318",
+      "to": "stage:linkedin-application-selection",
+      "provenance": "definition",
+      "confidence": "high",
+      "direction_status": "confirmed"
+    },
+    {
+      "from": "stage:linkedin-application-selection",
+      "to": "stage:linkedin-application-lease",
+      "provenance": "definition",
+      "confidence": "high",
+      "direction_status": "confirmed"
+    },
+    {
+      "from": "stage:linkedin-application-lease",
+      "to": "stage:resume-tailoring",
+      "provenance": "definition",
+      "confidence": "high",
+      "direction_status": "confirmed"
+    },
+    {
+      "from": "stage:resume-tailoring",
+      "to": "stage:linkedin-application-worker",
+      "provenance": "definition",
+      "confidence": "high",
+      "direction_status": "confirmed"
+    },
+    {
+      "from": "stage:linkedin-application-worker",
+      "to": "stage:linkedin-manual-handoff",
+      "provenance": "definition",
+      "confidence": "high",
+      "direction_status": "confirmed"
+    },
+    {
+      "from": "stage:linkedin-application-worker",
+      "to": "stage:linkedin-application-submit",
+      "provenance": "definition",
+      "confidence": "high",
+      "direction_status": "confirmed"
+    },
+    {
+      "from": "stage:linkedin-application-submit",
+      "to": "stage:linkedin-mark-applied",
+      "provenance": "definition",
+      "confidence": "high",
+      "direction_status": "confirmed"
+    },
+    {
+      "from": "stage:linkedin-mark-applied",
+      "to": "stage:linkedin-application-finalize",
+      "provenance": "definition",
+      "confidence": "high",
+      "direction_status": "confirmed"
+    },
+    {
+      "from": "stage:linkedin-manual-handoff",
+      "to": "stage:linkedin-application-finalize",
+      "provenance": "definition",
+      "confidence": "high",
+      "direction_status": "confirmed"
+    },
+    {
+      "from": "stage:linkedin-application-finalize",
+      "to": "data-applier-state-legacy",
+      "provenance": "definition",
+      "confidence": "high",
+      "direction_status": "confirmed"
+    },
+    {
+      "from": "stage:linkedin-application-finalize",
+      "to": "data-applier-ledger-legacy",
+      "provenance": "definition",
+      "confidence": "high",
+      "direction_status": "confirmed"
+    },
+    {
+      "from": "data-resume-registry",
+      "to": "stage:resume-evaluation-monitor",
+      "provenance": "definition",
+      "confidence": "high",
+      "direction_status": "confirmed"
+    },
+    {
+      "from": "8245cdc36213",
+      "to": "stage:resume-evaluation-monitor",
+      "provenance": "definition",
+      "confidence": "high",
+      "direction_status": "confirmed"
+    },
+    {
+      "from": "stage:resume-evaluation-monitor",
+      "to": "data-resume-eval-state",
+      "provenance": "definition",
+      "confidence": "high",
+      "direction_status": "confirmed"
     }
   ],
   "detached_sessions": []

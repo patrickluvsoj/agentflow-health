@@ -32,7 +32,7 @@ vi.mock("@xyflow/react", () => ({
 
 function manifest(overrides: Partial<WorkflowManifest> = {}): WorkflowManifest {
   return {
-    schema_version: "0.2",
+    schema_version: "0.3",
     workflow_id: "wf-release",
     name: "Release workflow",
     summary: "Exercises workflow-run-first UI",
@@ -136,7 +136,10 @@ function manifest(overrides: Partial<WorkflowManifest> = {}): WorkflowManifest {
       },
     ],
     data_nodes: [],
-    edges: [{ from: "anchor", to: "render" }, { from: "render", to: "gate" }],
+    edges: [
+      { from: "anchor", to: "render", provenance: "definition", confidence: "high", direction_status: "confirmed" },
+      { from: "render", to: "gate", provenance: "definition", confidence: "high", direction_status: "confirmed" },
+    ],
     workflow_runs: [
       {
         workflow_run_id: "wr-new",
@@ -307,9 +310,15 @@ describe("Sidebar buckets", () => {
     ]);
     const alpha = screen.getByRole("button", { name: /Alpha workflow/i });
     expect(alpha).toHaveClass("is-selected");
+    expect(alpha).toHaveAttribute("aria-current", "page");
     alpha.focus();
     await userEvent.keyboard("{Space}");
     expect(onSelect).toHaveBeenCalledWith("e-alpha");
+
+    const compactSelector = screen.getByRole("combobox", { name: "Select workflow" });
+    expect(compactSelector).toHaveValue("e-alpha");
+    await userEvent.selectOptions(compactSelector, "e-old");
+    expect(onSelect).toHaveBeenCalledWith("e-old");
   });
 
   it("keeps Healthy and Proposed collapsed by default behind keyboard disclosure controls", async () => {
@@ -343,7 +352,10 @@ describe("WorkflowDetail workflow-run-first UI", () => {
     render(<WorkflowDetail manifest={manifest()} />);
 
     expect(screen.getByRole("heading", { name: /WorkflowRun timeline/i })).toBeInTheDocument();
-    expect(screen.getByTestId("pipeline-graph")).toBeInTheDocument();
+    expect(screen.queryByTestId("pipeline-graph")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Collapse run/i })).not.toBeInTheDocument();
+    expect(screen.getByLabelText("workflow summary metrics")).toHaveTextContent("STAGES 3");
+    expect(screen.getByLabelText("workflow summary metrics")).toHaveTextContent("RUNS 2");
     const row = screen.getByRole("button", { name: /WorkflowRun wr-new/i });
     expect(row).toHaveAttribute("aria-expanded", "true");
 
@@ -359,20 +371,34 @@ describe("WorkflowDetail workflow-run-first UI", () => {
 
     row.focus();
     await userEvent.keyboard("{Enter}");
-    expect(row).toHaveAttribute("aria-expanded", "true");
-
-    await userEvent.click(screen.getByRole("button", { name: /Collapse run wr-new/i }));
     expect(row).toHaveAttribute("aria-expanded", "false");
+    await userEvent.keyboard("{Enter}");
+    expect(row).toHaveAttribute("aria-expanded", "true");
   });
 
-  it("selects graph stages through exact linked evidence or an explicit no-run stage state", async () => {
+  it("separates exact and provisional lineage counts", () => {
+    const base = manifest();
+    const provisional = manifest({
+      workflow_runs: base.workflow_runs!.map((workflowRun, indexValue) => indexValue === 0 ? {
+        ...workflowRun,
+        links: workflowRun.links.map((link) => link.process_id === "render" ? { ...link, link: "assumed" as const } : link),
+      } : workflowRun),
+    });
+
+    render(<WorkflowDetail manifest={provisional} />);
+    expect(screen.getByText(/2 exact links · 1 provisional · 1 missing/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /WorkflowRun wr-new/i })).toHaveTextContent("1 exact, 1 provisional, 1 missing");
+    expect(screen.queryByText(/3 exact links/i)).not.toBeInTheDocument();
+  });
+
+  it("selects compact strip stages through exact linked evidence or an explicit no-run stage state", async () => {
     render(<WorkflowDetail manifest={manifest()} />);
 
-    await userEvent.click(screen.getByRole("button", { name: "graph process render" }));
+    await userEvent.click(screen.getByRole("button", { name: "stage process render" }));
     expect(screen.getByText(/selection: wr-new \/ render \/ b2/i)).toBeInTheDocument();
     expect(screen.getByText("exact link")).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole("button", { name: "graph process gate" }));
+    await userEvent.click(screen.getByRole("button", { name: "stage process gate" }));
     expect(screen.getByText(/selection: wr-new \/ gate \/ no run/i)).toBeInTheDocument();
     expect(screen.getByText("Stage selected; no process-run evidence is selected for this WorkflowRun.")).toBeInTheDocument();
     expect(screen.getByText("no run evidence selected")).toBeInTheDocument();
@@ -421,6 +447,28 @@ describe("WorkflowDetail workflow-run-first UI", () => {
     expect(gatedRow).toHaveClass("status-gated");
   });
 
+  it("keeps the evidence inspector calm with accessible focused tabs", async () => {
+    render(<WorkflowDetail manifest={manifest()} />);
+
+    expect(screen.getByRole("tablist", { name: "Evidence inspector sections" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "true");
+
+    await userEvent.click(screen.getByRole("tab", { name: "Steps" }));
+    expect(screen.getByRole("tabpanel", { name: "Steps" })).toHaveTextContent("prepare");
+    expect(screen.getByRole("tabpanel", { name: "Steps" })).toHaveTextContent("submit");
+
+    await userEvent.click(screen.getByRole("tab", { name: "I/O" }));
+    expect(screen.getByRole("tabpanel", { name: "I/O" })).toHaveTextContent("/in.json");
+    expect(screen.getByRole("tabpanel", { name: "I/O" })).toHaveTextContent("/out.json");
+
+    await userEvent.click(screen.getByRole("tab", { name: "Versions" }));
+    expect(screen.getByRole("tabpanel", { name: "Versions" })).toHaveTextContent("claude-sonnet");
+    expect(screen.getByRole("tabpanel", { name: "Versions" })).toHaveTextContent("2026.7");
+
+    await userEvent.click(screen.getByRole("tab", { name: "Findings" }));
+    expect(screen.getByRole("tabpanel", { name: "Findings" })).toHaveTextContent("output is missing");
+  });
+
   it("uses top-level enabled=false for amber gating while preserving historical health", () => {
     const gatedManifest = manifest({
       processes: manifest().processes.map((p) => p.process_id === "render" ? ({ ...p, enabled: false, status: "ok", runtime: { version: "20" } } as typeof p) : p),
@@ -443,12 +491,13 @@ describe("WorkflowDetail workflow-run-first UI", () => {
       expect.stringContaining("Render report"),
       expect.stringContaining("Manual approval gate"),
     ]);
-    expect(within(strip).getByLabelText(/Anchor cron stage failed/i)).toHaveClass("coverage-stage--error");
-    expect(within(strip).getByLabelText(/Manual approval gate stage gated missing/i)).toHaveClass("coverage-stage--gated");
-    expect(within(strip).getByLabelText(/Manual approval gate stage gated missing/i)).toHaveClass("coverage-stage--missing");
+    expect(within(strip).getByRole("button", { name: "stage process anchor" })).toHaveClass("coverage-stage--error");
+    expect(within(strip).getByRole("button", { name: "stage process anchor" })).toHaveAttribute("title", "Anchor cron stage failed");
+    expect(within(strip).getByRole("button", { name: "stage process gate" })).toHaveClass("coverage-stage--gated");
+    expect(within(strip).getByRole("button", { name: "stage process gate" })).toHaveClass("coverage-stage--missing");
 
     await userEvent.click(screen.getByRole("button", { name: /WorkflowRun wr-old/i }));
-    expect(within(strip).getByLabelText(/Render report stage not reached/i)).toHaveClass("coverage-stage--not-reached");
+    expect(within(strip).getByRole("button", { name: "stage process render" })).toHaveClass("coverage-stage--not-reached");
   });
 
   it("reconciles same-count WorkflowRun ID changes on rerender by stable ID universe", () => {
@@ -467,7 +516,7 @@ describe("WorkflowDetail workflow-run-first UI", () => {
     expect(screen.getByText(/workflow-run-id changed/i)).toBeInTheDocument();
   });
 
-  it("shows invalid definition and partial-scan banners and lists relevant findings in the inspector", () => {
+  it("shows invalid definition and partial-scan banners and lists relevant findings in the inspector", async () => {
     const invalid = manifest({
       scanner_metadata: { ...manifest().scanner_metadata, partial: true },
       health_findings: [
@@ -483,6 +532,7 @@ describe("WorkflowDetail workflow-run-first UI", () => {
     expect(screen.getByRole("alert", { name: /invalid definition/i })).toHaveTextContent("/cron/bad.md");
     expect(screen.getByRole("alert", { name: /invalid definition/i })).toHaveTextContent("/jobs/0");
     expect(screen.getByRole("alert", { name: /invalid definition/i })).toHaveTextContent(/Fix the cron prompt definition/i);
+    await userEvent.click(screen.getByRole("tab", { name: "Findings" }));
     expect(screen.getByRole("heading", { name: /Relevant findings/i })).toBeInTheDocument();
     expect(within(screen.getByRole("region", { name: /Relevant findings/i })).getByText(/YAML failed validation/i)).toBeInTheDocument();
   });

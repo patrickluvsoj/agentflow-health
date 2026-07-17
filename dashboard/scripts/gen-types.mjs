@@ -15,6 +15,7 @@ for (const [file, out] of [
   ["manifest.schema.json", "manifest.ts"],
   ["run-record.schema.json", "run-record.ts"],
   ["workflow-definition.schema.json", "workflow-definition.ts"],
+  ["resume-lineage.schema.json", "resume-lineage.ts"],
 ]) {
   const ts = await compileFromFile(join(schemaDir, file), {
     bannerComment: banner,

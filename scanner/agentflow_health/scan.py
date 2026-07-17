@@ -1,4 +1,4 @@
-"""Scan orchestrator: profile -> WorkflowManifests (schema v0.2) + snapshot.
+"""Scan orchestrator: profile -> WorkflowManifests (schema v0.3) + snapshot.
 
 Evidence precedence per process (E1): conforming run records first, then legacy
 sessions / cron-output records / jobs state. Partial scans are visibly partial.
@@ -11,6 +11,7 @@ import json
 import sys
 from datetime import datetime, timezone
 from functools import cmp_to_key
+from pathlib import Path
 
 import jsonschema
 
@@ -28,7 +29,7 @@ from .definition_loader import load_definitions
 from .proposer import propose_groupings, write_proposals
 from .redaction import Redactor, redact_text
 from .skill_scanner import file_hash, resolve_skill_ref
-from .script_scanner import resolve_script_ref
+from .script_scanner import _contained_relative_path, resolve_script_ref
 from .snapshot_store import SnapshotStore, workflow_snapshot_entry
 from .time_utils import latest_iso_utc, normalize_iso_to_utc
 from .version_store import VersionStore
@@ -161,6 +162,84 @@ def _process_findings(proc: dict, invalid_records: list[str]) -> list[dict]:
     return findings
 
 
+def _resolve_declared_ref(cfg: ScanConfig, ref: dict) -> dict:
+    kind = ref.get("kind")
+    raw_path = ref.get("path")
+    if kind == "script":
+        resolved = resolve_script_ref(cfg.scripts_dir, raw_path)
+        if resolved:
+            return resolved
+        return {"kind": "script", "path": None, "exists": False, "hash": None, "version_label": None}
+    if kind == "skill":
+        skill_name = raw_path or ref.get("name")
+        if isinstance(skill_name, str) and skill_name:
+            skill = resolve_skill_ref(cfg.skills_dir, skill_name)
+            return {
+                "kind": "skill",
+                "path": skill["path"],
+                "exists": skill["exists"],
+                "hash": file_hash(Path(skill["path"])) if skill["path"] else None,
+                "version_label": skill.get("version"),
+            }
+        return {"kind": "skill", "path": None, "exists": False, "hash": None, "version_label": None}
+    resolved_path = _contained_relative_path(cfg.profile, raw_path)
+    exists = resolved_path.exists() if resolved_path else False
+    return {
+        "kind": kind if kind in {"script", "skill", "cron_prompt", "config"} else "config",
+        "path": str(resolved_path) if resolved_path else None,
+        "exists": exists,
+        "hash": file_hash(resolved_path) if resolved_path and exists else None,
+        "version_label": None,
+    }
+
+
+def build_declared_process(stage: dict, cfg: ScanConfig, cache: EvidenceCache) -> tuple[dict, list[dict]]:
+    pid = stage["process_id"]
+    refs = [_resolve_declared_ref(cfg, ref) for ref in stage.get("definition_refs") or [] if isinstance(ref, dict)]
+    skills = [resolve_skill_ref(cfg.skills_dir, skill) for skill in stage.get("referenced_skills") or [] if isinstance(skill, str)]
+    record_runs, invalid_records = read_run_records(cfg.run_records_dir, pid, cache)
+    runs = sorted(record_runs, key=lambda r: r.get("started_at") or "", reverse=True)
+    status = "never_run"
+    if runs:
+        statuses = [r.get("status") for r in runs]
+        status = "error" if "error" in statuses else ("ok" if any(s == "ok" for s in statuses) else "unknown")
+    proc = {
+        "process_id": pid,
+        "type": "stage",
+        "name": stage.get("name", pid),
+        "role": stage.get("role"),
+        "status": status,
+        "enabled": stage.get("enabled") if isinstance(stage.get("enabled"), bool) else None,
+        "gating": stage.get("gating"),
+        "evidence_contract": stage.get("evidence_contract") or {"source": "run_record"},
+        "schedule": None,
+        "next_run_at": None,
+        "definition_refs": refs,
+        "referenced_skills": skills,
+        "runtime": {},
+        "current_version": None,
+        "versions": [],
+        "runs": runs,
+        "conforming": bool(record_runs),
+    }
+    timestamp_findings = _normalize_run_times(proc["runs"], pid)
+    findings = _process_findings(proc, invalid_records) + timestamp_findings
+    return proc, findings
+
+
+def _normalize_edges(edges: list[dict]) -> list[dict]:
+    normalized: list[dict] = []
+    for edge in edges:
+        normalized.append({
+            "from": edge.get("from"),
+            "to": edge.get("to"),
+            "provenance": edge.get("provenance") or "legacy_definition",
+            "confidence": edge.get("confidence") or "low",
+            "direction_status": edge.get("direction_status") or "confirmed",
+        })
+    return normalized
+
+
 def _rollup(processes: list[dict], findings: list[dict]) -> str:
     """Rollup precedence (design decision 2A): error > warning > unknown > ok."""
     worst = 3
@@ -260,6 +339,13 @@ def assemble_workflow(definition: dict, processes: list[dict], version_store: Ve
     wid = definition["workflow_id"]
     by_id = {p["process_id"]: p for p in processes}
     member_processes = [by_id[pid] for pid in definition.get("process_ids", []) if pid in by_id]
+    declared_findings: list[dict] = []
+    for stage in definition.get("declared_processes") or []:
+        if not isinstance(stage, dict):
+            continue
+        stage_proc, stage_findings = build_declared_process(stage, cfg, cache)
+        member_processes.append(stage_proc)
+        declared_findings.extend(stage_findings)
 
     # chat-attributed runs become a synthetic skill-process (job-applier style workflows)
     if chat_runs:
@@ -302,12 +388,13 @@ def assemble_workflow(definition: dict, processes: list[dict], version_store: Ve
         proc["current_version"] = (records[-1].get("semver_label") or records[-1]["version"]) if records else None
 
     data_nodes = [resolve_data_node(n) for n in definition.get("data_nodes", [])]
-    edges = definition.get("edges", [])
+    edges = _normalize_edges(definition.get("edges", []))
     workflow_runs, anchor = build_workflow_runs(wid, member_processes, edges, data_nodes,
                                                 definition.get("anchor_process_id"))
 
     findings: list[dict] = []
     findings.extend(timestamp_findings)
+    findings.extend(declared_findings)
     findings.extend(definition.get("_definition_findings", []))
     if extra_findings:
         findings.extend(extra_findings)
@@ -513,6 +600,15 @@ def run_scan(cfg: ScanConfig) -> dict:
             "missing_artifacts": sum(1 for n in m["data_nodes"] if n["state"] == "missing"),
             "process_count": len(m["processes"]),
         })
+
+    # The manifest directory is scanner-owned output. Remove files that are no
+    # longer reachable from the new index (for example superseded `single-*`
+    # manifests after a confirmed grouping lands) so direct-path readers cannot
+    # observe stale schema versions or obsolete workflow identities.
+    current_manifest_names = {f"{m['workflow_id']}.json" for m in manifests}
+    for stale_manifest in cfg.manifests_dir.glob("*.json"):
+        if stale_manifest.name not in current_manifest_names:
+            stale_manifest.unlink()
 
     summary = {
         "workflows": len(manifests),

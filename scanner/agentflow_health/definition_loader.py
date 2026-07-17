@@ -15,6 +15,7 @@ from .cron_scanner import load_jobs
 
 DIAGNOSTIC_CODE_DEFINITION_INVALID = "AFH-DEF-001"
 _WORKFLOW_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
+_STAGE_ID_RE = re.compile(r"^stage:[A-Za-z0-9][A-Za-z0-9_.-]{0,121}$")
 
 
 @dataclass(frozen=True)
@@ -167,6 +168,7 @@ def _invalid_shell(path: Path, data: dict[str, Any] | None, diagnostic: dict[str
 def _semantic_diagnostics(data: dict[str, Any], path: Path) -> list[dict[str, Any]]:
     diagnostics: list[dict[str, Any]] = []
     process_ids = [v for v in data.get("process_ids", []) if isinstance(v, str)]
+    cron_ids = set(process_ids)
     data_node_ids: list[str] = []
     seen_nodes: set[str] = set()
     for i, node in enumerate(data.get("data_nodes", []) if isinstance(data.get("data_nodes"), list) else []):
@@ -184,16 +186,60 @@ def _semantic_diagnostics(data: dict[str, Any], path: Path) -> list[dict[str, An
         data_node_ids.append(node_id)
 
     chat_process_id = data.get("chat_process_id") if isinstance(data.get("chat_process_id"), str) and data.get("chat_process_id") else None
-    allowed = set(process_ids) | set(data_node_ids)
+    declared_ids: set[str] = set()
+    declared_roles: dict[str, str] = {}
+    for i, stage in enumerate(data.get("declared_processes", []) if isinstance(data.get("declared_processes"), list) else []):
+        if not isinstance(stage, dict):
+            continue
+        pid = stage.get("process_id")
+        role = stage.get("role")
+        if not isinstance(pid, str) or not pid:
+            continue
+        if not _STAGE_ID_RE.fullmatch(pid):
+            diagnostics.append(_semantic_diagnostic(
+                path, f"/declared_processes/{i}/process_id", f"declared process_id '{pid}' is not a stable stage: id",
+                expected="filename-safe id matching stage:<A-Za-z0-9_.->", got=pid,
+            ))
+        if pid in declared_ids:
+            diagnostics.append(_semantic_diagnostic(
+                path, f"/declared_processes/{i}/process_id", f"duplicate declared stage id '{pid}'",
+                expected="unique declared_processes[].process_id values", got=pid,
+            ))
+        if pid in cron_ids:
+            diagnostics.append(_semantic_diagnostic(
+                path, f"/declared_processes/{i}/process_id", f"declared stage id '{pid}' collides with a cron process_id",
+                expected="declared stage id not present in process_ids", got=pid,
+            ))
+        if chat_process_id and pid == chat_process_id:
+            diagnostics.append(_semantic_diagnostic(
+                path, f"/declared_processes/{i}/process_id", f"declared stage id '{pid}' collides with chat_process_id",
+                expected="declared stage id distinct from chat_process_id", got=pid,
+            ))
+        if pid in set(data_node_ids):
+            diagnostics.append(_semantic_diagnostic(
+                path, f"/data_nodes/{data_node_ids.index(pid)}/node_id", f"data node id '{pid}' collides with a declared stage id",
+                expected="data_nodes[].node_id distinct from declared stage ids", got=pid,
+            ))
+        declared_ids.add(pid)
+        if isinstance(role, str):
+            declared_roles[pid] = role
+
+    allowed = set(process_ids) | set(data_node_ids) | declared_ids
     if chat_process_id:
         allowed.add(chat_process_id)
 
     anchor = data.get("anchor_process_id")
-    if isinstance(anchor, str) and anchor and anchor not in set(process_ids) and anchor != chat_process_id:
-        diagnostics.append(_semantic_diagnostic(
-            path, "/anchor_process_id", "anchor_process_id must reference a declared process_id or chat_process_id",
-            expected="one of process_ids or chat_process_id", got=anchor,
-        ))
+    if isinstance(anchor, str) and anchor:
+        if anchor in declared_roles and declared_roles[anchor] == "monitor":
+            diagnostics.append(_semantic_diagnostic(
+                path, "/anchor_process_id", "monitor declared stages cannot be workflow anchors",
+                expected="a cron process_id, chat_process_id, or non-monitor declared stage id", got=anchor,
+            ))
+        elif anchor not in set(process_ids) and anchor != chat_process_id and anchor not in declared_ids:
+            diagnostics.append(_semantic_diagnostic(
+                path, "/anchor_process_id", "anchor_process_id must reference a declared process_id, chat_process_id, or declared stage id",
+                expected="one of process_ids, chat_process_id, or non-monitor declared_processes[].process_id", got=anchor,
+            ))
 
     for i, edge in enumerate(data.get("edges", []) if isinstance(data.get("edges"), list) else []):
         if not isinstance(edge, dict):
@@ -203,7 +249,7 @@ def _semantic_diagnostics(data: dict[str, Any], path: Path) -> list[dict[str, An
             if isinstance(endpoint, str) and endpoint not in allowed:
                 diagnostics.append(_semantic_diagnostic(
                     path, f"/edges/{i}/{key}", f"edge {key} endpoint '{endpoint}' is not declared",
-                    expected="one of process_ids, chat_process_id, or data_nodes[].node_id", got=endpoint,
+                    expected="one of process_ids, declared_processes[].process_id, chat_process_id, or data_nodes[].node_id", got=endpoint,
                 ))
     return diagnostics
 

@@ -32,7 +32,7 @@ export type SessionTrace1 = {
 } | null;
 
 export interface WorkflowManifest {
-  schema_version: "0.2";
+  schema_version: "0.3";
   workflow_id: string;
   name: string;
   summary?: string | null;
@@ -53,10 +53,13 @@ export interface WorkflowManifest {
 }
 export interface Process {
   process_id: string;
-  type: "cron" | "skill" | "script";
+  type: "cron" | "skill" | "script" | "stage";
   name: string;
+  role?: "source" | "transform" | "controller" | "worker" | "producer" | "submitter" | "monitor";
   status: "error" | "warning" | "unknown" | "ok" | "never_run";
   enabled?: boolean | null;
+  gating?: {} | null;
+  evidence_contract?: EvidenceContract;
   schedule?: string | null;
   next_run_at?: string | null;
   definition_refs: DefinitionRef[];
@@ -66,6 +69,9 @@ export interface Process {
   versions?: VersionRecord[];
   runs: ProcessRun[];
   conforming?: boolean;
+}
+export interface EvidenceContract {
+  source: "run_record";
 }
 export interface DefinitionRef {
   kind: "skill" | "script" | "cron_prompt" | "config";
@@ -98,6 +104,12 @@ export interface ProcessRun {
   started_at?: string | null;
   ended_at?: string | null;
   status: "ok" | "error" | "unknown" | "running";
+  application_key?: string | null;
+  correlation?: {
+    [k: string]: string;
+  } | null;
+  phase?: string | null;
+  artifacts?: ArtifactRef[];
   error?: {
     message?: string;
     failing_step_index?: number | null;
@@ -112,6 +124,12 @@ export interface ProcessRun {
     inputs?: ArtifactObservation[];
     outputs?: ArtifactObservation[];
   };
+}
+export interface ArtifactRef {
+  kind: "resume_lineage" | "evidence_map" | "job_description" | "pdf" | "registry" | "generic";
+  path: string;
+  sha256: string;
+  schema_version: string;
 }
 export interface ArtifactObservation {
   path: string;
@@ -133,6 +151,9 @@ export interface DataNode {
 export interface Edge {
   from: string;
   to: string;
+  provenance: "definition" | "legacy_definition" | "inferred" | "runtime";
+  confidence: "high" | "medium" | "low" | "unknown";
+  direction_status: "confirmed" | "inferred" | "unresolved";
 }
 export interface WorkflowRun {
   workflow_run_id: string;

@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 
 _VERSION_RE = re.compile(r"^version:\s*([^\s#]+)", re.MULTILINE)
+_SKILL_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
 
 
 def file_hash(path: Path) -> str | None:
@@ -17,13 +18,18 @@ def file_hash(path: Path) -> str | None:
 
 def find_skill(skills_dir: Path, name: str) -> Path | None:
     """Skills live at <skills_dir>/<category>/<name>/SKILL.md (or <skills_dir>/<name>/SKILL.md)."""
+    if not isinstance(name, str) or not _SKILL_NAME_RE.fullmatch(name):
+        return None
+    root = skills_dir.resolve()
     direct = skills_dir / name / "SKILL.md"
-    if direct.exists():
-        return direct
+    if direct.exists() and direct.resolve().is_relative_to(root):
+        return direct.resolve()
     if not skills_dir.exists():
         return None
     for candidate in skills_dir.glob(f"*/{name}/SKILL.md"):
-        return candidate
+        resolved = candidate.resolve()
+        if resolved.is_relative_to(root):
+            return resolved
     return None
 
 

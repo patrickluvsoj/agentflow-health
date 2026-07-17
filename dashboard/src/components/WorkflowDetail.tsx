@@ -5,14 +5,13 @@ import {
   defaultEvidenceForRow,
   defaultSelection,
   deriveUnlinkedEvidence,
-  formatTime,
   idUniverseKey,
   reconcileSelection,
   selectOrphanEvidence,
   type ProcessEvidence,
   type SelectionTuple,
 } from "../workflowRuns";
-import { PipelineGraph } from "./PipelineGraph";
+
 import {
   CoverageStrip,
   EvidenceInspector,
@@ -97,25 +96,20 @@ export function WorkflowDetail({ manifest }: { manifest: WorkflowManifest }) {
   }, [stableIdKey]);
 
   const selectedWorkflowRunId = selection.workflow_run_id ?? rows[0]?.workflow_run_id ?? null;
-  const selectedProcess = selection.process_id;
-  const selectedRun = rows.find((r) => r.workflow_run_id === selectedWorkflowRunId)?.workflowRun ?? null;
 
   const selectRow = (row: ReturnType<typeof buildWorkflowRunRows>[number]) => {
-    setExpanded((old) => new Set([...old, row.workflow_run_id]));
+    setExpanded((old) => {
+      const next = new Set(old);
+      if (selection.workflow_run_id === row.workflow_run_id && next.has(row.workflow_run_id)) next.delete(row.workflow_run_id);
+      else next.add(row.workflow_run_id);
+      return next;
+    });
     const evidence = defaultEvidenceForRow(row);
     setSelection({ workflow_run_id: row.workflow_run_id, process_id: evidence?.process_id ?? row.workflowRun.anchor_process_id, run_id: evidence?.run_id ?? row.workflowRun.anchor_run_id ?? null });
     setOrphanNote(null);
     setOrphanLinks([]);
   };
 
-  const toggleRow = (row: ReturnType<typeof buildWorkflowRunRows>[number]) => {
-    setExpanded((old) => {
-      const next = new Set(old);
-      if (next.has(row.workflow_run_id)) next.delete(row.workflow_run_id);
-      else next.add(row.workflow_run_id);
-      return next;
-    });
-  };
 
   const selectEvidence = (workflowRunId: string, evidence: ProcessEvidence) => {
     setExpanded((old) => new Set([...old, workflowRunId]));
@@ -133,7 +127,7 @@ export function WorkflowDetail({ manifest }: { manifest: WorkflowManifest }) {
     setOrphanLinks(selected.linkedWorkflowRunIds);
   };
 
-  const selectGraphProcess = (processId: string) => {
+  const selectStageProcess = (processId: string) => {
     const row = rows.find((candidate) => candidate.workflow_run_id === selectedWorkflowRunId);
     const evidence = row?.processes.find((candidate) => candidate.process_id === processId && candidate.run_id) ?? null;
     if (row && evidence) {
@@ -145,27 +139,42 @@ export function WorkflowDetail({ manifest }: { manifest: WorkflowManifest }) {
     setOrphanLinks([]);
   };
 
-  const totalLinked = rows.reduce((n, row) => n + row.processes.filter((p) => p.run_id).length, 0);
+  const totalExact = rows.reduce((n, row) => n + row.processes.filter((p) => p.run_id && (p.link === "anchor" || p.link === "linked")).length, 0);
+  const totalProvisional = rows.reduce((n, row) => n + row.processes.filter((p) => p.run_id && p.link === "assumed").length, 0);
   const totalMissing = rows.reduce((n, row) => n + row.processes.filter((p) => p.missing).length, 0);
+  const totalEvidence = manifest.processes.reduce((count, process) => count + process.runs.length, 0);
   const visibleOrphans = orphans.slice(0, orphanLimit);
 
   return (
     <div className="workflow-detail">
       <header className="workflow-header">
         <div className="workflow-title-row">
-          <h1>{manifest.name}</h1>
-          <StatusBadge status={manifest.status} />
-          {manifest.definition_status === "proposed" && <span className="gated-chip mono">proposed definition</span>}
+          <div className="workflow-identity">
+            <h1>{manifest.name}</h1>
+            <StatusBadge status={manifest.status} />
+            {manifest.definition_status === "proposed" && <span className="gated-chip mono">proposed definition</span>}
+          </div>
+          <div className="workflow-summary-metrics mono" aria-label="workflow summary metrics">
+            <span>STAGES <strong>{manifest.processes.length}</strong></span>
+            <span>RUNS <strong>{rows.length}</strong></span>
+            <span>EVIDENCE <strong>{totalEvidence}</strong></span>
+          </div>
         </div>
         <MetadataLine>
-          source {manifest.source_system} · {manifest.processes.length} processes · {rows.length} WorkflowRuns · {totalLinked} exact links · {totalMissing} missing
+          source {manifest.source_system} · {manifest.processes.length} processes · {rows.length} WorkflowRuns · {totalExact} exact links · {totalProvisional} provisional · {totalMissing} missing
         </MetadataLine>
         {manifest.summary && <p>{manifest.summary}</p>}
         <WorkflowBanners manifest={manifest} />
         {reconcileNote && <div className="inspector-note mono">{reconcileNote}</div>}
       </header>
 
-      <CoverageStrip manifest={manifest} rows={rows} selectedWorkflowRunId={selectedWorkflowRunId} />
+      <CoverageStrip
+        manifest={manifest}
+        rows={rows}
+        selectedWorkflowRunId={selectedWorkflowRunId}
+        selectedProcessId={selection.process_id}
+        onSelectProcess={selectStageProcess}
+      />
 
       <div className="workflow-layout">
         <section className="timeline-panel" aria-label="WorkflowRun timeline panel">
@@ -183,7 +192,6 @@ export function WorkflowDetail({ manifest }: { manifest: WorkflowManifest }) {
               selected={selection.workflow_run_id === row.workflow_run_id}
               selection={selection}
               onSelectRow={() => selectRow(row)}
-              onToggleExpanded={() => toggleRow(row)}
               onSelectEvidence={(evidence) => selectEvidence(row.workflow_run_id, evidence)}
             />
           ))}
@@ -219,13 +227,6 @@ export function WorkflowDetail({ manifest }: { manifest: WorkflowManifest }) {
         <EvidenceInspector manifest={manifest} selection={selection} note={orphanNote} linkedWorkflowRunIds={orphanLinks} />
       </div>
 
-      <section className="graph-panel" aria-label="Stage graph orientation">
-        <div className="section-heading compact">
-          <h2>Stage strip / graph orientation</h2>
-          <MetadataLine>orientation only; timeline selection remains primary · selected run {selectedWorkflowRunId ?? "none"} · {formatTime(selectedRun?.started_at)}</MetadataLine>
-        </div>
-        <PipelineGraph manifest={manifest} run={selectedRun} selectedProcess={selectedProcess} onSelectProcess={selectGraphProcess} />
-      </section>
     </div>
   );
 }

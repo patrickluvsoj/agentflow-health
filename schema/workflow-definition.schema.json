@@ -24,6 +24,10 @@
       "items": { "type": "string", "minLength": 1 },
       "uniqueItems": true
     },
+    "declared_processes": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/DeclaredProcess" }
+    },
     "anchor_process_id": { "type": ["string", "null"] },
     "data_nodes": {
       "type": "array",
@@ -39,6 +43,55 @@
     }
   },
   "$defs": {
+    "StageId": { "type": "string", "minLength": 7, "maxLength": 128, "pattern": "^stage:[A-Za-z0-9][A-Za-z0-9_.-]{0,121}$" },
+    "Role": { "enum": ["source", "transform", "controller", "worker", "producer", "submitter", "monitor"] },
+    "EvidenceContract": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source"],
+      "properties": {
+        "source": { "const": "run_record" }
+      }
+    },
+    "DeclaredProcess": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["process_id", "type", "name", "role", "definition_refs", "referenced_skills", "enabled", "gating", "evidence_contract"],
+      "properties": {
+        "process_id": { "$ref": "#/$defs/StageId" },
+        "type": { "const": "stage" },
+        "name": { "type": "string", "minLength": 1 },
+        "role": { "$ref": "#/$defs/Role" },
+        "definition_refs": { "type": "array", "items": { "$ref": "#/$defs/DefinitionRef" } },
+        "referenced_skills": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "enabled": { "type": "boolean" },
+        "gating": { "$ref": "#/$defs/Gating" },
+        "evidence_contract": { "$ref": "#/$defs/EvidenceContract" }
+      }
+    },
+    "DefinitionRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "path"],
+      "properties": {
+        "kind": { "enum": ["skill", "script", "cron_prompt", "config"] },
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512,
+          "pattern": "^(?!/)(?![A-Za-z]:/)(?!.*(?:^|/)\\.\\.(?:/|$))(?!.*[?#~\\\\\\s])(?![A-Za-z][A-Za-z0-9+.-]*://)[A-Za-z0-9._/-]+$"
+        }
+      }
+    },
+    "Gating": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["state"],
+      "properties": {
+        "state": { "enum": ["enabled", "disabled", "approval_required", "blocked", "unknown"] },
+        "reason": { "type": ["string", "null"] }
+      }
+    },
     "DataNode": {
       "type": "object",
       "additionalProperties": false,
@@ -76,7 +129,10 @@
       "required": ["from", "to"],
       "properties": {
         "from": { "type": "string", "minLength": 1 },
-        "to": { "type": "string", "minLength": 1 }
+        "to": { "type": "string", "minLength": 1 },
+        "provenance": { "enum": ["definition", "legacy_definition", "inferred", "runtime"] },
+        "confidence": { "enum": ["high", "medium", "low", "unknown"] },
+        "direction_status": { "enum": ["confirmed", "inferred", "unresolved"] }
       }
     }
   }

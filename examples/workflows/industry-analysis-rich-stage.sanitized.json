@@ -1,0 +1,125 @@
+{
+  "workflow_id": "industry-analysis-rich-stage",
+  "name": "Industry Analysis Rich Stage Fixture",
+  "summary": "Sanitized non-LinkedIn fixture proving declared source, producer, and monitor stages with generic metadata-only run evidence.",
+  "status": "confirmed",
+  "source_system": "manual",
+  "owner": "fixture",
+  "anchor_process_id": "stage:industry-analysis-compiler",
+  "primary_skill": null,
+  "process_ids": [],
+  "declared_processes": [
+    {
+      "process_id": "stage:industry-watchlist-scout",
+      "type": "stage",
+      "name": "Industry watchlist scout",
+      "role": "source",
+      "definition_refs": [
+        {
+          "kind": "script",
+          "path": "industry_watchlist_scout.py"
+        }
+      ],
+      "referenced_skills": [],
+      "enabled": true,
+      "gating": {
+        "state": "enabled",
+        "reason": null
+      },
+      "evidence_contract": {
+        "source": "run_record"
+      }
+    },
+    {
+      "process_id": "stage:industry-analysis-compiler",
+      "type": "stage",
+      "name": "Industry analysis compiler",
+      "role": "producer",
+      "definition_refs": [
+        {
+          "kind": "script",
+          "path": "industry_analysis_compiler.py"
+        }
+      ],
+      "referenced_skills": [],
+      "enabled": true,
+      "gating": {
+        "state": "enabled",
+        "reason": null
+      },
+      "evidence_contract": {
+        "source": "run_record"
+      }
+    },
+    {
+      "process_id": "stage:industry-publish-gate",
+      "type": "stage",
+      "name": "Industry publish gate",
+      "role": "monitor",
+      "definition_refs": [
+        {
+          "kind": "script",
+          "path": "industry_publish_gate.py"
+        }
+      ],
+      "referenced_skills": [],
+      "enabled": true,
+      "gating": {
+        "state": "approval_required",
+        "reason": "Publishing remains a separately authorized action."
+      },
+      "evidence_contract": {
+        "source": "run_record"
+      }
+    }
+  ],
+  "data_nodes": [
+    {
+      "node_id": "data-industry-watchlist",
+      "label": "Sanitized industry watchlist",
+      "kind": "json_state",
+      "path": "state/industry/watchlist.json",
+      "state": "unknown",
+      "redacted": false
+    },
+    {
+      "node_id": "data-industry-note",
+      "label": "Sanitized analysis note",
+      "kind": "document",
+      "path": "state/industry/analysis.md",
+      "state": "unknown",
+      "redacted": false
+    }
+  ],
+  "edges": [
+    {
+      "from": "stage:industry-watchlist-scout",
+      "to": "data-industry-watchlist",
+      "provenance": "definition",
+      "confidence": "high",
+      "direction_status": "confirmed"
+    },
+    {
+      "from": "data-industry-watchlist",
+      "to": "stage:industry-analysis-compiler",
+      "provenance": "definition",
+      "confidence": "high",
+      "direction_status": "confirmed"
+    },
+    {
+      "from": "stage:industry-analysis-compiler",
+      "to": "data-industry-note",
+      "provenance": "definition",
+      "confidence": "high",
+      "direction_status": "confirmed"
+    },
+    {
+      "from": "data-industry-note",
+      "to": "stage:industry-publish-gate",
+      "provenance": "definition",
+      "confidence": "high",
+      "direction_status": "confirmed"
+    }
+  ],
+  "detached_sessions": []
+}

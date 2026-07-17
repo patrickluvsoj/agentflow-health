@@ -1,7 +1,7 @@
 {
   "workflow_id": "linkedin-job-application-submitter",
   "name": "LinkedIn Job Pipeline",
-  "summary": "Source, score, tailor, submit, and evaluate high-fit roles. Release 1 composes the real sourcing, applier, and evaluation crons. Internal controller, worker, resume, ATS, and Mark Applied stages are not instrumented yet and remain represented only by state and data nodes.",
+  "summary": "Source, score, tailor, submit, and evaluate high-fit roles. Release 2 instruments sourcing collection and scoring with generic profile-local run records. Applier controller, worker, resume, ATS, and Mark Applied internals remain represented only by current cron/state evidence until their producer adapters land.",
   "status": "confirmed",
   "source_system": "hermes_cron",
   "owner": "example-profile",
@@ -11,6 +11,54 @@
     "ed68199b34b1",
     "a2a0bc92a318",
     "8245cdc36213"
+  ],
+  "declared_processes": [
+    {
+      "process_id": "stage:linkedin-source-collection",
+      "type": "stage",
+      "name": "LinkedIn source collection",
+      "role": "source",
+      "definition_refs": [
+        {
+          "kind": "script",
+          "path": "cron_linkedin_job_sourcing.py"
+        }
+      ],
+      "referenced_skills": [
+        "linkedin-job-sourcing"
+      ],
+      "enabled": true,
+      "gating": {
+        "state": "approval_required",
+        "reason": "Execution remains controlled by the profile-local sourcing deployment document."
+      },
+      "evidence_contract": {
+        "source": "run_record"
+      }
+    },
+    {
+      "process_id": "stage:linkedin-source-scoring",
+      "type": "stage",
+      "name": "LinkedIn source scoring",
+      "role": "transform",
+      "definition_refs": [
+        {
+          "kind": "script",
+          "path": "cron_linkedin_job_sourcing.py"
+        }
+      ],
+      "referenced_skills": [
+        "linkedin-job-sourcing"
+      ],
+      "enabled": true,
+      "gating": {
+        "state": "approval_required",
+        "reason": "Scoring runs only in an explicitly authorized full sourcing mode."
+      },
+      "evidence_contract": {
+        "source": "run_record"
+      }
+    }
   ],
   "data_nodes": [
     {
@@ -127,15 +175,38 @@
     },
     {
       "from": "ed68199b34b1",
-      "to": "data-sourcing-run-state"
+      "to": "stage:linkedin-source-collection",
+      "provenance": "definition",
+      "confidence": "high",
+      "direction_status": "confirmed"
     },
     {
-      "from": "ed68199b34b1",
-      "to": "data-sourcing-runs"
+      "from": "stage:linkedin-source-collection",
+      "to": "data-sourcing-run-state",
+      "provenance": "definition",
+      "confidence": "high",
+      "direction_status": "confirmed"
     },
     {
-      "from": "ed68199b34b1",
-      "to": "data-tracker-index"
+      "from": "stage:linkedin-source-collection",
+      "to": "stage:linkedin-source-scoring",
+      "provenance": "definition",
+      "confidence": "high",
+      "direction_status": "confirmed"
+    },
+    {
+      "from": "stage:linkedin-source-scoring",
+      "to": "data-sourcing-runs",
+      "provenance": "definition",
+      "confidence": "high",
+      "direction_status": "confirmed"
+    },
+    {
+      "from": "stage:linkedin-source-scoring",
+      "to": "data-tracker-index",
+      "provenance": "definition",
+      "confidence": "high",
+      "direction_status": "confirmed"
     },
     {
       "from": "data-tracker-index",
