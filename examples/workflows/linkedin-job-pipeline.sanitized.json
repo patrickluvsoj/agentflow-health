@@ -1,0 +1,182 @@
+{
+  "workflow_id": "linkedin-job-application-submitter",
+  "name": "LinkedIn Job Pipeline",
+  "summary": "Source, score, tailor, submit, and evaluate high-fit roles. Release 1 composes the real sourcing, applier, and evaluation crons. Internal controller, worker, resume, ATS, and Mark Applied stages are not instrumented yet and remain represented only by state and data nodes.",
+  "status": "confirmed",
+  "source_system": "hermes_cron",
+  "owner": "example-profile",
+  "anchor_process_id": "a2a0bc92a318",
+  "primary_skill": "linkedin-saved-job-applier",
+  "process_ids": [
+    "ed68199b34b1",
+    "a2a0bc92a318",
+    "8245cdc36213"
+  ],
+  "data_nodes": [
+    {
+      "node_id": "data-sourcing-deployment",
+      "label": "Sourcing deployment gate",
+      "kind": "config",
+      "path": "/Users/example/.hermes/profiles/daily/state/linkedin-job-sourcing/deployment.json",
+      "state": "unknown",
+      "redacted": false
+    },
+    {
+      "node_id": "data-sourcing-run-state",
+      "label": "Sourcing run state",
+      "kind": "json_state",
+      "path": "/Users/example/.hermes/profiles/daily/state/linkedin-job-sourcing/run_state.json",
+      "state": "unknown",
+      "redacted": false
+    },
+    {
+      "node_id": "data-sourcing-runs",
+      "label": "Sourcing run ledger",
+      "kind": "json_state",
+      "path": "/Users/example/.hermes/profiles/daily/state/linkedin-job-sourcing/runs.jsonl",
+      "state": "unknown",
+      "redacted": false
+    },
+    {
+      "node_id": "data-tracker-index",
+      "label": "LinkedIn Job Tracker index",
+      "kind": "json_state",
+      "path": "/Users/example/.hermes/profiles/daily/state/linkedin-job-tracker-index/current.json",
+      "state": "unknown",
+      "redacted": false
+    },
+    {
+      "node_id": "data-common-answers",
+      "label": "Approved common answers",
+      "kind": "config",
+      "path": "/Users/example/Documents/Obsidian Vault/Jobs/Common answers to applications.md",
+      "state": "unknown",
+      "redacted": true
+    },
+    {
+      "node_id": "data-applier-ledger-legacy",
+      "label": "Applications ledger · legacy global",
+      "kind": "json_state",
+      "path": "/Users/example/.hermes/state/linkedin-saved-job-applier/applications.jsonl",
+      "state": "unknown",
+      "redacted": true
+    },
+    {
+      "node_id": "data-applier-state-legacy",
+      "label": "Applier checkpoints · legacy global",
+      "kind": "dir",
+      "path": "/Users/example/.hermes/state/linkedin-saved-job-applier",
+      "state": "unknown",
+      "redacted": true
+    },
+    {
+      "node_id": "data-job-descriptions-legacy",
+      "label": "Job descriptions · legacy global",
+      "kind": "dir",
+      "path": "/Users/example/.hermes/state/linkedin-saved-job-applier/job_descriptions",
+      "state": "unknown",
+      "redacted": true
+    },
+    {
+      "node_id": "data-resume-registry",
+      "label": "Tailored resume artifact registry",
+      "kind": "document",
+      "path": "/Users/example/.hermes/profiles/daily/skills/productivity/resume-tailoring/references/tailored-resume-artifact-registry.md",
+      "state": "unknown",
+      "redacted": true
+    },
+    {
+      "node_id": "data-resume-eval-state",
+      "label": "Resume evaluation state",
+      "kind": "json_state",
+      "path": "/Users/example/.hermes/profiles/daily/resume_eval_state.json",
+      "state": "unknown",
+      "redacted": true
+    },
+    {
+      "node_id": "data-linkedin-tracker",
+      "label": "LinkedIn Job Tracker",
+      "kind": "external",
+      "external_ref": {
+        "system": "linkedin",
+        "url_or_id": "job-tracker"
+      },
+      "state": "unverified",
+      "redacted": false
+    },
+    {
+      "node_id": "data-ats",
+      "label": "External ATS portals · not instrumented",
+      "kind": "external",
+      "external_ref": {
+        "system": "ats",
+        "url_or_id": "multiple-portals"
+      },
+      "state": "unverified",
+      "redacted": true
+    }
+  ],
+  "edges": [
+    {
+      "from": "data-sourcing-deployment",
+      "to": "ed68199b34b1"
+    },
+    {
+      "from": "data-linkedin-tracker",
+      "to": "ed68199b34b1"
+    },
+    {
+      "from": "ed68199b34b1",
+      "to": "data-sourcing-run-state"
+    },
+    {
+      "from": "ed68199b34b1",
+      "to": "data-sourcing-runs"
+    },
+    {
+      "from": "ed68199b34b1",
+      "to": "data-tracker-index"
+    },
+    {
+      "from": "data-tracker-index",
+      "to": "a2a0bc92a318"
+    },
+    {
+      "from": "data-common-answers",
+      "to": "a2a0bc92a318"
+    },
+    {
+      "from": "data-job-descriptions-legacy",
+      "to": "a2a0bc92a318"
+    },
+    {
+      "from": "a2a0bc92a318",
+      "to": "data-applier-ledger-legacy"
+    },
+    {
+      "from": "a2a0bc92a318",
+      "to": "data-applier-state-legacy"
+    },
+    {
+      "from": "a2a0bc92a318",
+      "to": "data-resume-registry"
+    },
+    {
+      "from": "a2a0bc92a318",
+      "to": "data-ats"
+    },
+    {
+      "from": "data-resume-registry",
+      "to": "8245cdc36213"
+    },
+    {
+      "from": "data-applier-ledger-legacy",
+      "to": "8245cdc36213"
+    },
+    {
+      "from": "8245cdc36213",
+      "to": "data-resume-eval-state"
+    }
+  ],
+  "detached_sessions": []
+}

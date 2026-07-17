@@ -4,6 +4,9 @@ __pycache__/
 .pytest_cache/
 node_modules/
 dashboard/dist/
-.agentflow-health/
+.agentflow-health/*
+!.agentflow-health/workflows/
+.agentflow-health/workflows/*
+!.agentflow-health/workflows/linkedin-job-application-submitter.json
 .DS_Store
 .gstack/

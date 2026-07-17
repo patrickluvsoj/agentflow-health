@@ -5,9 +5,10 @@ import json
 import pytest
 
 from agentflow_health.cli import main
+from agentflow_health.definition_loader import load_definitions
 from agentflow_health.evidence.cron_output_reader import parse_cron_output
 from agentflow_health.evidence.run_record_reader import parse_run_record
-from agentflow_health.proposer import load_definitions, write_proposals
+from agentflow_health.proposer import write_proposals
 from agentflow_health.scan import _dedupe_runs
 
 
@@ -35,15 +36,15 @@ def test_cli_post_subcommand_flag_overrides_pre(tmp_path, fixture_profile, fixtu
     assert not (tmp_path / "ignored").exists()
 
 
-def test_definition_with_comments_warns_not_silent(tmp_path, capsys):
+def test_definition_with_comments_returns_visible_invalid_shell_without_printing(tmp_path, capsys):
     wf = tmp_path / "workflows"
     wf.mkdir()
     (wf / "broken.json").write_text('{\n  "workflow_id": "x",  // comment\n}\n')
-    defs = load_definitions(wf)
-    assert defs == []
-    err = capsys.readouterr().err
-    assert "broken.json" in err
-    assert "not strict JSON" in err
+    result = load_definitions(wf)
+    assert capsys.readouterr().err == ""
+    assert result.valid[0]["workflow_id"] == "invalid-definition-broken"
+    assert result.valid[0]["_definition_findings"][0]["type"] == "definition_invalid"
+    assert result.invalid[0]["path"].endswith("broken.json")
 
 
 def test_proposals_never_overwrite_existing_file(tmp_path):
@@ -83,6 +84,21 @@ def test_dedupe_distinct_runs_all_kept():
     state = _run("s", "2026-07-03T09:14:00", "cron_state")  # same minute as a -> dropped
     merged = _dedupe_runs(runs, state)
     assert [r["run_id"] for r in merged] == ["a", "b"]
+
+
+def test_dedupe_distinct_run_records_same_minute_survive_but_cross_source_merges():
+    rr1 = _run("rr-1", "2026-07-03T09:14:01", "run_record")
+    rr2 = _run("rr-2", "2026-07-03T09:14:42", "run_record")
+    session = _run("session-same-execution", "2026-07-03T09:14:30", "session")
+    merged = _dedupe_runs([rr1, rr2, session], None)
+    assert [r["run_id"] for r in merged] == ["rr-2", "rr-1"]
+
+
+def test_dedupe_equivalent_offset_spellings_share_canonical_utc_bucket():
+    cronout = _run("cron", "2026-07-16T17:00:45Z", "cron_output")
+    session = _run("session", "2026-07-16T10:00:30-07:00", "session")
+    merged = _dedupe_runs([cronout, session], None)
+    assert [run["run_id"] for run in merged] == ["session"]
 
 
 def test_cron_output_error_is_redacted(tmp_path):

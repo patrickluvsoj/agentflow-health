@@ -30,15 +30,18 @@ def test_load_jobs_malformed_json_no_crash(tmp_path):
     assert findings[0]["type"] == "parse_error"
 
 
-def test_job_to_process_maps_status_and_runtime(fixture_profile):
+def test_job_to_process_maps_status_runtime_and_enabled_without_hiding_history(fixture_profile):
     jobs, _ = load_jobs(fixture_profile / "cron" / "jobs.json")
     analysis = next(j for j in jobs if j["id"] == "analysis001")
+    analysis = {**analysis, "enabled": False}
     proc = job_to_process(analysis)
-    assert proc["status"] == "error"
+    assert proc["status"] == "error"  # historical health remains independent of disabled state
+    assert proc["enabled"] is False
     assert proc["runtime"]["no_agent"] is True
     assert proc["schedule"] == "0 8 * * 5"
     gate = job_to_process(next(j for j in jobs if j["id"] == "gate001"))
     assert gate["status"] == "never_run"
+    assert gate["enabled"] is None
 
 
 def test_skill_resolve_reads_semver_frontmatter(fixture_profile):

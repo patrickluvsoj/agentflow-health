@@ -56,6 +56,7 @@ export interface Process {
   type: "cron" | "skill" | "script";
   name: string;
   status: "error" | "warning" | "unknown" | "ok" | "never_run";
+  enabled?: boolean | null;
   schedule?: string | null;
   next_run_at?: string | null;
   definition_refs: DefinitionRef[];
@@ -156,14 +157,23 @@ export interface HealthFinding {
     | "missing_definition"
     | "non_conforming_process"
     | "definition_drift"
+    | "definition_invalid"
+    | "definition_coverage_gap"
     | "attribution"
     | "partial_scan"
     | "security"
-    | "never_run";
+    | "never_run"
+    | "legacy_naive_timestamp"
+    | "invalid_timestamp";
   severity: "critical" | "warning" | "info";
   message: string;
   path?: string | null;
   process_id?: string | null;
+  code?: string | null;
+  pointer?: string | null;
+  expected?: string | null;
+  got?: string | null;
+  next_action?: string | null;
 }
 export interface ScannerMetadata {
   scanner_version: string;

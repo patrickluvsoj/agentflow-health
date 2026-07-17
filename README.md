@@ -95,14 +95,21 @@ cd agentflow-health
 make setup        # = uv sync + pnpm install + pnpm build
 ```
 
+The local preflight checks the selected profile, schemas, output-store path,
+and dashboard build before the first scan:
+
+```bash
+uv run agentflow-health doctor --profile ~/.hermes/profiles/daily
+```
+
 ## Run
 
 ```bash
 # 1. Scan the profile into versioned JSON manifests under .agentflow-health/
 uv run agentflow-health scan --profile ~/.hermes/profiles/daily
 
-# 2. Serve the dashboard (localhost only)
-uv run agentflow-health serve          # -> http://127.0.0.1:4517
+# 2. Serve the dashboard (localhost only); --open is opt-in
+uv run agentflow-health serve --open   # -> http://127.0.0.1:4517
 ```
 
 Other commands:
@@ -111,7 +118,15 @@ Other commands:
 uv run agentflow-health report                                    # redacted static HTML export
 uv run agentflow-health summarize --process <id> --version v2    # AI change summary for one version
 uv run agentflow-health scan --full                              # bypass the evidence cache
+uv run agentflow-health validate-definition <draft.json>         # strict source-definition check
+uv run agentflow-health validate-definition <draft.json> --diff-against <current.json>
+uv run agentflow-health --version                                # package + schema versions
 ```
+
+`doctor`, `scan`, and `validate-definition` accept `--json` for a stable,
+local-only command envelope. Validation exits `0` for valid input (warnings are
+allowed), `1` for invalid input, and `2` for CLI usage errors. Nonzero
+validation never writes the output store.
 
 Flags accepted by every command (before or after the subcommand):
 `--profile <dir>` (default `~/.hermes/profiles/daily`), `--sessions-dir <dir>`
@@ -147,9 +162,11 @@ Two ways to get one:
 2. **Write one by hand** (a proposal is just a starting point — the file format
    is the same).
 
-> Definition files must be **strict JSON** — no comments, no trailing commas.
-> A file that fails to parse is skipped with a warning on the scanner's
-> stderr.
+> Definition files must be **strict JSON** — no comments, no trailing commas,
+> and no unknown fields. Run `agentflow-health validate-definition <path>`
+> before rescanning. Invalid confirmed definitions stay visible as error
+> workflow shells with a source path, JSON pointer, stable `AFH-DEF-*` code,
+> and next action; they cannot disappear and leave misleading healthy singles.
 
 A complete example — a three-cron pipeline where a scout maintains a watchlist,
 an analysis cron writes a note, and a publish gate validates it:
@@ -322,13 +339,18 @@ Architecture rule worth knowing before contributing: **the Python CLI is the
 single writer** of `.agentflow-health/`. The dashboard reads generated JSON and
 triggers CLI subprocesses — it never writes the store or calls LLMs itself.
 
+## Upgrade and rollback
+
+Strict source definitions, workflow regrouping, and output-store rollback are
+covered in [`docs/upgrade-and-rollback.md`](docs/upgrade-and-rollback.md).
+Contributor setup and privacy rules are in [`CONTRIBUTING.md`](CONTRIBUTING.md).
+
 ## What's next
 
 Roughly in order:
 
 - **Definition editing in the UI** — an accept-proposal button and edge editor,
   so confirming a workflow doesn't require editing JSON.
-- **Dashboard test suite** — the scanner is fully tested; the UI isn't yet.
 - **Intra-session pipelines** — rendering skills chained *inside* one session
   as sub-processes in a labeled container (the data model already supports it).
 - **Run-record adoption kit** — a tiny helper library so any script can emit

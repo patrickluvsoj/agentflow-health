@@ -12,6 +12,7 @@ import secrets
 import subprocess
 import sys
 import threading
+import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -21,6 +22,33 @@ DIST_DIR = REPO_ROOT / "dashboard" / "dist"
 MIME = {".html": "text/html", ".js": "text/javascript", ".css": "text/css",
         ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png",
         ".woff2": "font/woff2", ".map": "application/json"}
+
+
+def _candidate_stores(cfg: ScanConfig) -> list[Path]:
+    candidates = []
+    for base in [Path.cwd(), REPO_ROOT, *Path.cwd().parents]:
+        candidate = (base / ".agentflow-health").resolve()
+        if candidate != cfg.out_dir.resolve() and (candidate / "manifests" / "index.json").exists():
+            candidates.append(candidate)
+    seen: set[Path] = set()
+    unique = []
+    for candidate in candidates:
+        if candidate not in seen:
+            seen.add(candidate)
+            unique.append(candidate)
+    return unique
+
+
+def missing_store_message(cfg: ScanConfig) -> str:
+    resolved = cfg.out_dir.resolve()
+    index = resolved / "manifests" / "index.json"
+    likely = _candidate_stores(cfg)
+    suggestion = f" likely existing store: {likely[0]} (pass --out explicitly if intended)." if likely else " likely repo/parent store not found."
+    return (
+        f"no Agentflow Health store at resolved --out {resolved} (missing {index}) — "
+        f"run `agentflow-health scan --profile {cfg.profile} --sessions-dir {cfg.sessions_dir} --out {resolved}` first;"
+        f"{suggestion}"
+    )
 
 
 def make_handler(cfg: ScanConfig, token: str):
@@ -46,18 +74,28 @@ def make_handler(cfg: ScanConfig, token: str):
             # stop cross-origin browser POSTs.
             origin = self.headers.get("Origin") or ""
             host = self.headers.get("Host") or ""
+            host_name = host.split(":", 1)[0].lower()
+            if host_name not in ("127.0.0.1", "localhost", "[::1]", "::1"):
+                return False
             if origin and host and origin not in (f"http://{host}", f"https://{host}"):
                 return False
             return self.headers.get("X-AFH-Token") == token
 
+        def _check_localhost_get(self) -> bool:
+            host = (self.headers.get("Host") or "").split(":", 1)[0].lower()
+            return host in ("127.0.0.1", "localhost", "[::1]", "::1", "")
+
         def do_GET(self) -> None:
+            if not self._check_localhost_get():
+                self._json(403, {"error": "forbidden: localhost host header required"})
+                return
             path = self.path.split("?", 1)[0]
             if path == "/api/index":
                 f = cfg.manifests_dir.parent / "index.json"
                 if f.exists():
                     self._send(200, f.read_bytes())
                 else:
-                    self._json(404, {"error": "no scan yet — run `agentflow-health scan`"})
+                    self._json(404, {"error": missing_store_message(cfg)})
                 return
             if path.startswith("/api/workflow/"):
                 wid = path.rsplit("/", 1)[1]
@@ -74,7 +112,15 @@ def make_handler(cfg: ScanConfig, token: str):
             # static SPA
             rel = "index.html" if path in ("/", "") else path.lstrip("/")
             target = (DIST_DIR / rel).resolve()
-            if not str(target).startswith(str(DIST_DIR.resolve())) or not target.is_file():
+            try:
+                target.relative_to(DIST_DIR.resolve())
+                inside_dist = True
+            except ValueError:
+                inside_dist = False
+            if not inside_dist:
+                self._json(403, {"error": "forbidden: static path escapes dashboard root"})
+                return
+            if not target.is_file():
                 target = DIST_DIR / "index.html"  # SPA fallback
             if target.is_file():
                 self._send(200, target.read_bytes(), MIME.get(target.suffix, "application/octet-stream"))
@@ -131,10 +177,15 @@ def make_handler(cfg: ScanConfig, token: str):
     return Handler
 
 
-def serve(cfg: ScanConfig, port: int = 4517) -> None:
+def serve(cfg: ScanConfig, port: int = 4517, open_browser: bool = False) -> None:
+    if not (cfg.manifests_dir.parent / "index.json").exists():
+        raise SystemExit(missing_store_message(cfg))
     token = secrets.token_urlsafe(24)
     server = ThreadingHTTPServer(("127.0.0.1", port), make_handler(cfg, token))
-    print(f"[agentflow-health] dashboard: http://127.0.0.1:{port}/  (bound to localhost only)", file=sys.stderr)
+    url = f"http://127.0.0.1:{port}/"
+    print(f"[agentflow-health] dashboard: {url}  (bound to localhost only)", file=sys.stderr)
+    if open_browser:
+        webbrowser.open(url)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

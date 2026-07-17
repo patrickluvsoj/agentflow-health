@@ -9,9 +9,9 @@ skips groupings already covered by (or colliding with) existing files.
 from __future__ import annotations
 
 import json
-import sys
 from pathlib import Path
 
+from .definition_loader import load_definitions
 from .script_scanner import extract_paths, script_referenced_paths
 
 
@@ -103,27 +103,10 @@ def propose_groupings(processes: list[dict], scripts_dir: Path) -> list[dict]:
     return proposals
 
 
-def load_definitions(workflows_dir: Path) -> list[dict]:
-    if not workflows_dir.is_dir():
-        return []
-    out = []
-    for f in sorted(workflows_dir.glob("*.json")):
-        try:
-            out.append(json.loads(f.read_text()))
-        except OSError as e:
-            print(f"[agentflow-health] WARNING: unreadable workflow definition {f.name}: {e}", file=sys.stderr)
-        except json.JSONDecodeError as e:
-            # never skip silently — a definition with a comment or trailing comma
-            # would otherwise just quietly fail to group
-            print(f"[agentflow-health] WARNING: workflow definition {f.name} is not strict JSON "
-                  f"and was ignored ({e.msg} at line {e.lineno})", file=sys.stderr)
-    return out
-
-
 def write_proposals(workflows_dir: Path, proposals: list[dict]) -> int:
     """Write proposals that don't collide with existing definitions. Never touch confirmed/edited files."""
     workflows_dir.mkdir(parents=True, exist_ok=True)
-    existing = load_definitions(workflows_dir)
+    existing = load_definitions(workflows_dir).valid
     covered: set[frozenset] = {frozenset(d.get("process_ids", [])) for d in existing}
     written = 0
     for prop in proposals:

@@ -6,7 +6,7 @@
   "required": ["schema_version", "workflow_id", "name", "source_system", "status", "processes", "data_nodes", "edges", "health_findings", "scanner_metadata"],
   "properties": {
     "schema_version": { "const": "0.2" },
-    "workflow_id": { "type": "string" },
+    "workflow_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$" },
     "name": { "type": "string" },
     "summary": { "type": ["string", "null"] },
     "source_system": { "enum": ["hermes_cron", "hermes_chat", "manual"] },
@@ -33,6 +33,7 @@
         "type": { "enum": ["cron", "skill", "script"] },
         "name": { "type": "string" },
         "status": { "enum": ["error", "warning", "unknown", "ok", "never_run"] },
+        "enabled": { "type": ["boolean", "null"] },
         "schedule": { "type": ["string", "null"] },
         "next_run_at": { "type": ["string", "null"] },
         "definition_refs": { "type": "array", "items": { "$ref": "#/$defs/DefinitionRef" } },
@@ -203,11 +204,16 @@
       "required": ["finding_id", "type", "severity", "message"],
       "properties": {
         "finding_id": { "type": "string" },
-        "type": { "enum": ["missing_source", "parse_error", "missing_artifact", "stale_artifact", "missing_definition", "non_conforming_process", "definition_drift", "attribution", "partial_scan", "security", "never_run"] },
+        "type": { "enum": ["missing_source", "parse_error", "missing_artifact", "stale_artifact", "missing_definition", "non_conforming_process", "definition_drift", "definition_invalid", "definition_coverage_gap", "attribution", "partial_scan", "security", "never_run", "legacy_naive_timestamp", "invalid_timestamp"] },
         "severity": { "enum": ["critical", "warning", "info"] },
         "message": { "type": "string" },
         "path": { "type": ["string", "null"] },
-        "process_id": { "type": ["string", "null"] }
+        "process_id": { "type": ["string", "null"] },
+        "code": { "type": ["string", "null"] },
+        "pointer": { "type": ["string", "null"] },
+        "expected": { "type": ["string", "null"] },
+        "got": { "type": ["string", "null"] },
+        "next_action": { "type": ["string", "null"] }
       }
     },
     "ScannerMetadata": {

@@ -46,6 +46,7 @@ function GraphInner({ manifest, run, selectedProcess, onSelectProcess }: {
   onSelectProcess: (id: string) => void;
 }) {
   const [focused, setFocused] = useState<string | null>(null);
+  const [announcement, setAnnouncement] = useState("");
   const { setCenter, getNode } = useReactFlow();
 
   const { nodes, edges } = useMemo(() => {
@@ -100,6 +101,17 @@ function GraphInner({ manifest, run, selectedProcess, onSelectProcess }: {
     // re-center only when the workflow or run changes, not on selection
   }, [manifest.workflow_id, run?.workflow_run_id]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const describeNode = useCallback((id: string): string => {
+    const process = manifest.processes.find((candidate) => candidate.process_id === id);
+    if (process) {
+      const status = runStatusFor(process.process_id, run, manifest);
+      const link = run?.links.find((candidate) => candidate.process_id === id)?.link ?? "no run link";
+      return `${process.name}, status ${status}, ${link}`;
+    }
+    const dataNode = manifest.data_nodes.find((candidate) => candidate.node_id === id);
+    return dataNode ? `${dataNode.label}, data state ${dataNode.state}` : id;
+  }, [manifest, run]);
+
   // 7A: topological keyboard navigation
   const onKeyDown = useCallback((e: React.KeyboardEvent) => {
     const ids = [...manifest.processes.map((p) => p.process_id), ...manifest.data_nodes.map((d) => d.node_id)];
@@ -117,29 +129,44 @@ function GraphInner({ manifest, run, selectedProcess, onSelectProcess }: {
       const failed = manifest.processes.find((p) => runStatusFor(p.process_id, run, manifest) === "error");
       next = failed?.process_id ?? null;
     } else if (e.key === "Enter") {
-      if (manifest.processes.some((p) => p.process_id === cur)) onSelectProcess(cur);
+      if (manifest.processes.some((p) => p.process_id === cur)) {
+        onSelectProcess(cur);
+        setAnnouncement(`Selected: ${describeNode(cur)}`);
+      }
       return;
     } else return;
     if (next) {
       e.preventDefault();
       setFocused(next);
+      setAnnouncement(`Focused: ${describeNode(next)}`);
       const n = getNode(next);
       if (n) setCenter(n.position.x + 100, n.position.y + 40, { zoom: 1, duration: 150 });
     }
-  }, [focused, selectedProcess, manifest, run, getNode, setCenter, onSelectProcess]);
+  }, [focused, selectedProcess, manifest, run, getNode, setCenter, onSelectProcess, describeNode]);
 
   return (
     <div
+      role="group"
       tabIndex={0}
       onKeyDown={onKeyDown}
+      aria-activedescendant={focused ? `graph-node-${focused}` : undefined}
       aria-label="pipeline graph — arrow keys to navigate, Enter to open, E to jump to failure"
-      style={{ height: 240, border: "1px solid var(--border)", borderRadius: "var(--radius)", background: "var(--panel)" }}
+      style={{ height: 150, border: "1px solid var(--border)", borderRadius: "var(--radius)", background: "var(--panel)" }}
     >
+      <span className="sr-only" aria-live="polite">{announcement}</span>
       <ReactFlow
         nodes={nodes}
         edges={edges}
         nodeTypes={nodeTypes}
-        onNodeClick={(_, n) => { if (n.type === "process") onSelectProcess(n.id); setFocused(n.id); }}
+        onNodeClick={(_, n) => {
+          if (n.type === "process") {
+            onSelectProcess(n.id);
+            setAnnouncement(`Selected: ${describeNode(n.id)}`);
+          } else {
+            setAnnouncement(`Focused: ${describeNode(n.id)}`);
+          }
+          setFocused(n.id);
+        }}
         panOnScroll
         zoomOnScroll={false}
         proOptions={{ hideAttribution: true }}

@@ -51,6 +51,7 @@ def job_to_process(job: dict[str, Any]) -> dict[str, Any]:
         "type": "cron",
         "name": job.get("name", job.get("id", "unnamed cron")),
         "status": status,
+        "enabled": job.get("enabled") if isinstance(job.get("enabled"), bool) else None,
         "schedule": schedule,
         "next_run_at": job.get("next_run_at"),
         "definition_refs": [],  # filled by skill/script scanners

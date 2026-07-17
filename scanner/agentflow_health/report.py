@@ -8,16 +8,26 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .config import ScanConfig
+from .redaction import redact_text
+from .serve import missing_store_message
 
 _BADGE = {"error": "#ff5d57", "warning": "#ffbd38", "unknown": "#8aa3a0", "ok": "#77d657", "never_run": "#8aa3a0"}
 
 
 def _esc(v) -> str:
-    return html.escape(str(v)) if v is not None else "<span class='muted'>unknown</span>"
+    if v is None:
+        return "<span class='muted'>unknown</span>"
+    public = str(v).replace(str(Path.home()), "~")
+    public, _ = redact_text(public)
+    return html.escape(public)
 
 
 def _run_row(run: dict) -> str:
     err = (run.get("error") or {}).get("message")
+    # Static reports are intentionally less detailed than the local inspector:
+    # omit multiline stdout/tool dumps and retain only a bounded summary line.
+    if err:
+        err = str(err).splitlines()[0][:300]
     return (
         f"<tr><td>{_esc(run.get('started_at'))}</td>"
         f"<td style='color:{_BADGE.get(run['status'], '#ccc')}'>{_esc(run['status'])}</td>"
@@ -26,12 +36,19 @@ def _run_row(run: dict) -> str:
     )
 
 
+def _artifact_item(node: dict) -> str:
+    if node.get("redacted"):
+        return f"<li><code>{_esc(node.get('label'))}</code> — <b>redacted — open locally</b></li>"
+    return f"<li><code>{_esc(node.get('path') or node.get('label'))}</code> — {_esc(node['state'])}</li>"
+
+
 def render_report(cfg: ScanConfig) -> Path:
     manifests_dir = cfg.manifests_dir
-    if not manifests_dir.is_dir():
-        raise SystemExit(f"no manifests at {manifests_dir} — run `agentflow-health scan` first")
+    index_path = manifests_dir.parent / "index.json"
+    if not manifests_dir.is_dir() or not index_path.is_file():
+        raise SystemExit(missing_store_message(cfg))
     manifests = [json.loads(f.read_text()) for f in sorted(manifests_dir.glob("*.json"))]
-    index = json.loads((manifests_dir.parent / "index.json").read_text())
+    index = json.loads(index_path.read_text())
 
     sections = []
     for m in sorted(manifests, key=lambda x: {"error": 0, "warning": 1, "unknown": 2, "ok": 3}[x["status"]]):
@@ -49,11 +66,7 @@ def render_report(cfg: ScanConfig) -> Path:
                 f"<span class='muted'>{_esc(p['type'])} · {_esc(p.get('current_version'))}</span></summary>"
                 f"<ul>{refs}</ul><table><tr><th>started</th><th>status</th><th>evidence</th><th>error</th></tr>{runs}</table></details>"
             )
-        arts = "".join(
-            f"<li><code>{_esc(n.get('path') or n.get('label'))}</code> — "
-            f"{'<b>redacted — open locally</b>' if n.get('redacted') else _esc(n['state'])}</li>"
-            for n in m["data_nodes"]
-        )
+        arts = "".join(_artifact_item(n) for n in m["data_nodes"])
         findings = "".join(
             f"<li>[{_esc(f['severity'])}] {_esc(f['message'])}</li>" for f in m["health_findings"]
         )

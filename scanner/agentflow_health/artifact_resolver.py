@@ -23,7 +23,9 @@ def resolve_data_node(node: dict) -> dict:
         out["state"] = "unknown"
         return out
     path = Path(raw).expanduser()
-    out["redacted"] = is_sensitive_path(str(path))
+    # A definition author can mark a path sensitive even when the generic path
+    # detector does not recognize it. Never downgrade that explicit decision.
+    out["redacted"] = bool(out.get("redacted")) or is_sensitive_path(str(path))
     if not path.exists():
         out["state"] = "missing"
         out["size"] = None
