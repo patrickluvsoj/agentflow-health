@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shlex
 import sys
 from pathlib import Path
 
@@ -245,6 +246,24 @@ def build_parser() -> argparse.ArgumentParser:
     p_doctor = sub.add_parser("doctor", parents=[common], help="check local scanner/dashboard store readiness")
     p_doctor.add_argument("--json", action="store_true", default=argparse.SUPPRESS, help="print diagnostic envelope as JSON")
 
+    p_scaffold = sub.add_parser(
+        "scaffold", parents=[common],
+        help="generate a deterministic workflow-definition scaffold",
+    )
+    p_scaffold.add_argument("--workflow-id", required=True)
+    p_scaffold.add_argument("--crons", required=True, help="comma-separated selected cron ids")
+    p_scaffold.add_argument("--skill", action="append", default=[], help="explicit skill ref (repeatable)")
+    p_scaffold.add_argument("--script", action="append", default=[], help="explicit profile-relative script ref (repeatable)")
+    p_scaffold.add_argument("--state-root", action="append", default=[], help="explicit state/artifact root (repeatable)")
+    scaffold_mode = p_scaffold.add_mutually_exclusive_group(required=True)
+    scaffold_mode.add_argument("--dry-run", action="store_true", help="print candidate/diff without writing")
+    scaffold_mode.add_argument("--apply", action="store_true", help="write the validated candidate")
+    p_scaffold.add_argument(
+        "--expect-digest",
+        help="required sha256 precondition when intentionally replacing a confirmed definition",
+    )
+    p_scaffold.add_argument("--json", action="store_true", default=argparse.SUPPRESS, help="print scaffold envelope as JSON")
+
     sub.add_parser("report", parents=[common], help="export a redacted static HTML report")
 
     p_sum = sub.add_parser("summarize", parents=[common], help="AI change summary for one version record (on demand)")
@@ -356,6 +375,82 @@ def main(argv: list[str] | None = None) -> int:
                 d = next((d for d in envelope["diagnostics"] if d.get("severity") in ("error", "critical")), envelope["diagnostics"][0])
                 print(f"error: {d['code']} {d['message']}", file=sys.stderr)
                 print(f"next: {d['next_action']}", file=sys.stderr)
+        return rc
+    if args.command == "scaffold":
+        from .proposer import scaffold
+
+        cron_ids = [value.strip() for value in args.crons.split(",") if value.strip()]
+        outcome = scaffold(
+            cfg,
+            workflow_id=args.workflow_id,
+            cron_ids=cron_ids,
+            scripts=args.script,
+            skills=args.skill,
+            state_roots=args.state_root,
+            apply=bool(args.apply),
+            expect_digest=args.expect_digest,
+        )
+        rc = int(outcome["exit_code"])
+        raw_diagnostics = outcome.get("diagnostics", [])
+        errors = [d for d in raw_diagnostics if d.get("severity") in ("error", "critical")]
+        warnings = [d for d in raw_diagnostics if d.get("severity") not in ("error", "critical")]
+        status = "ready" if rc == 0 else ("blocked" if rc == 3 else "error")
+        next_command = None
+        if errors:
+            next_command = errors[0].get("next_action")
+        elif not args.apply:
+            command_parts = [
+                "agentflow-health", "scaffold",
+                "--workflow-id", args.workflow_id,
+                "--crons", args.crons,
+            ]
+            for skill in args.skill:
+                command_parts.extend(["--skill", skill])
+            for script in args.script:
+                command_parts.extend(["--script", script])
+            for state_root in args.state_root:
+                command_parts.extend(["--state-root", state_root])
+            command_parts.extend([
+                "--apply",
+                "--profile", str(cfg.profile),
+                "--sessions-dir", str(cfg.sessions_dir),
+                "--out", str(cfg.out_dir),
+            ])
+            if outcome.get("precondition_digest"):
+                command_parts.extend(["--expect-digest", outcome["precondition_digest"]])
+            next_command = " ".join(shlex.quote(part) for part in command_parts)
+        envelope = _envelope(
+            "scaffold", cfg,
+            mode=outcome["mode"], ok=rc == 0, status=status,
+            diagnostics=errors, warnings=warnings,
+            summary=_summary(errors + warnings, written=bool(outcome.get("written"))),
+            next_command=next_command,
+            workflow_id=args.workflow_id,
+            written=bool(outcome.get("written")),
+            path=outcome.get("path"),
+            definition=outcome.get("definition"),
+            provenance=outcome.get("provenance", []),
+            diff=outcome.get("diff"),
+            precondition_digest=outcome.get("precondition_digest"),
+            rich_stage_gate=outcome.get("rich_stage_gate"),
+        )
+        if args.json:
+            _print_json(envelope)
+        else:
+            for warning in warnings:
+                print(f"warning: {warning['code']} {warning['message']}", file=sys.stderr)
+        if not args.json and rc == 0 and outcome.get("written"):
+            print(f"written: {outcome['path']}")
+        elif not args.json and rc == 0:
+            print(json.dumps(outcome["definition"], indent=2, sort_keys=True))
+            if outcome.get("diff"):
+                print(outcome["diff"])
+            if next_command:
+                print(f"next: {next_command}")
+        elif not args.json:
+            diagnostic = errors[0] if errors else raw_diagnostics[0]
+            print(f"error: {diagnostic['code']} {diagnostic['message']}", file=sys.stderr)
+            print(f"next: {diagnostic['next_action']}", file=sys.stderr)
         return rc
     if args.command == "report":
         from .report import render_report
