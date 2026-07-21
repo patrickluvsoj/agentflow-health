@@ -6,6 +6,14 @@ from agentflow_health.report import render_report
 from agentflow_health.serve import serve
 
 
+def _seed_dashboard_build(tmp_path, monkeypatch):
+    repo_root = tmp_path / "repo"
+    dist_index = repo_root / "dashboard" / "dist" / "index.html"
+    dist_index.parent.mkdir(parents=True)
+    dist_index.write_text("<!doctype html>")
+    monkeypatch.setattr("agentflow_health.cli.REPO_ROOT", repo_root)
+
+
 def _definition(**overrides):
     base = {
         "workflow_id": "cli-valid",
@@ -72,7 +80,10 @@ def test_scan_json_prints_envelope_with_exact_next_command(tmp_path, fixture_pro
     assert envelope["index_path"] == str(out_dir / "manifests" / "index.json")
 
 
-def test_doctor_json_reports_missing_store_as_warning_next_scan(tmp_path, fixture_profile, fixture_sessions, capsys):
+def test_doctor_json_reports_missing_store_as_warning_next_scan(
+    tmp_path, fixture_profile, fixture_sessions, capsys, monkeypatch
+):
+    _seed_dashboard_build(tmp_path, monkeypatch)
     out_dir = tmp_path / "missing-store"
     rc = main([
         "doctor", "--json", "--profile", str(fixture_profile),
@@ -128,7 +139,10 @@ def test_help_exits_successfully_and_invalid_usage_still_returns_two(capsys):
     assert "invalid choice" in capsys.readouterr().err
 
 
-def test_global_json_flag_before_subcommand_is_not_clobbered(tmp_path, fixture_profile, fixture_sessions, capsys):
+def test_global_json_flag_before_subcommand_is_not_clobbered(
+    tmp_path, fixture_profile, fixture_sessions, capsys, monkeypatch
+):
+    _seed_dashboard_build(tmp_path, monkeypatch)
     assert main([
         "--json", "--profile", str(fixture_profile),
         "--sessions-dir", str(fixture_sessions), "--out", str(tmp_path / "store"),
