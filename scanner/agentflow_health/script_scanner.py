@@ -14,10 +14,25 @@ _HOME_CONSTRUCT_RE = re.compile(r"(?:Path\.home\(\)|\bHOME\b)\s*/\s*[\"']([^\"']
 _GENERIC_PARTS = ("/bin/", "/usr/", "/opt/", "site-packages", "/tmp/", "node_modules", "/.local/", "/.env")
 
 
-def resolve_script_ref(scripts_dir: Path, script_name: str | None) -> dict | None:
-    if not script_name:
+def _contained_relative_path(root: Path, value: str | None) -> Path | None:
+    if not isinstance(value, str) or not value or any(ch.isspace() for ch in value):
         return None
-    path = scripts_dir / script_name
+    if value.startswith("~") or "\\" in value or "?" in value or "#" in value or "://" in value:
+        return None
+    relative = Path(value)
+    if relative.is_absolute() or ".." in relative.parts:
+        return None
+    resolved_root = root.resolve()
+    candidate = (resolved_root / relative).resolve(strict=False)
+    if not candidate.is_relative_to(resolved_root):
+        return None
+    return candidate
+
+
+def resolve_script_ref(scripts_dir: Path, script_name: str | None) -> dict | None:
+    path = _contained_relative_path(scripts_dir, script_name)
+    if path is None:
+        return None
     return {
         "kind": "script",
         "path": str(path),

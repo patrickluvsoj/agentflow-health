@@ -14,15 +14,20 @@ serve:            ## serve dashboard + manifests on localhost
 report:           ## export redacted static HTML report
 	uv run agentflow-health report
 
-test:             ## run scanner tests + dashboard tests
-	uv run pytest -q
-	cd dashboard && pnpm test --run 2>/dev/null || true
+test:             ## run scanner tests + dashboard tests + production build + type drift gate
+	env -u PYTHONPATH -u VIRTUAL_ENV uv run pytest -q
+	cd dashboard && pnpm exec vitest run
+	cd dashboard && pnpm build
+	$(MAKE) check-types
 
 gen-types:        ## regenerate TS types from JSON Schema (E5)
 	cd dashboard && pnpm gen:types
 
 check-types:      ## fail if generated TS types are stale (E5 CI check)
-	cd dashboard && pnpm gen:types && git diff --exit-code src/types/
+	@tmp="$$(mktemp -d)"; trap 'rm -rf "$$tmp"' 0; \
+	  cp -R dashboard/src/types "$$tmp/types"; \
+	  cd dashboard && pnpm gen:types; cd ..; \
+	  diff -ru "$$tmp/types" dashboard/src/types
 
 dev:              ## dashboard dev server (vite) against local manifests
 	cd dashboard && pnpm dev

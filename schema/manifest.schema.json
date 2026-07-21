@@ -3,10 +3,11 @@
   "$id": "https://agentflow-health.local/schema/manifest.schema.json",
   "title": "WorkflowManifest",
   "type": "object",
+  "additionalProperties": false,
   "required": ["schema_version", "workflow_id", "name", "source_system", "status", "processes", "data_nodes", "edges", "health_findings", "scanner_metadata"],
   "properties": {
-    "schema_version": { "const": "0.2" },
-    "workflow_id": { "type": "string" },
+    "schema_version": { "const": "0.3" },
+    "workflow_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$" },
     "name": { "type": "string" },
     "summary": { "type": ["string", "null"] },
     "source_system": { "enum": ["hermes_cron", "hermes_chat", "manual"] },
@@ -27,12 +28,17 @@
   "$defs": {
     "Process": {
       "type": "object",
+      "additionalProperties": false,
       "required": ["process_id", "type", "name", "status", "definition_refs", "runs"],
       "properties": {
         "process_id": { "type": "string" },
-        "type": { "enum": ["cron", "skill", "script"] },
+        "type": { "enum": ["cron", "skill", "script", "stage"] },
         "name": { "type": "string" },
+        "role": { "enum": ["source", "transform", "controller", "worker", "producer", "submitter", "monitor"] },
         "status": { "enum": ["error", "warning", "unknown", "ok", "never_run"] },
+        "enabled": { "type": ["boolean", "null"] },
+        "gating": { "type": ["object", "null"] },
+        "evidence_contract": { "$ref": "#/$defs/EvidenceContract" },
         "schedule": { "type": ["string", "null"] },
         "next_run_at": { "type": ["string", "null"] },
         "definition_refs": { "type": "array", "items": { "$ref": "#/$defs/DefinitionRef" } },
@@ -83,6 +89,7 @@
     },
     "ProcessRun": {
       "type": "object",
+      "additionalProperties": false,
       "required": ["run_id", "process_id", "status", "evidence"],
       "properties": {
         "run_id": { "type": "string" },
@@ -90,6 +97,10 @@
         "started_at": { "type": ["string", "null"] },
         "ended_at": { "type": ["string", "null"] },
         "status": { "enum": ["ok", "error", "unknown", "running"] },
+        "application_key": { "type": ["string", "null"] },
+        "correlation": { "type": ["object", "null"], "additionalProperties": { "type": "string" } },
+        "phase": { "type": ["string", "null"] },
+        "artifacts": { "type": "array", "items": { "$ref": "#/$defs/ArtifactRef" } },
         "error": {
           "type": ["object", "null"],
           "properties": {
@@ -168,10 +179,14 @@
     },
     "Edge": {
       "type": "object",
-      "required": ["from", "to"],
+      "additionalProperties": false,
+      "required": ["from", "to", "provenance", "confidence", "direction_status"],
       "properties": {
         "from": { "type": "string" },
-        "to": { "type": "string" }
+        "to": { "type": "string" },
+        "provenance": { "enum": ["definition", "legacy_definition", "inferred", "runtime"] },
+        "confidence": { "enum": ["high", "medium", "low", "unknown"] },
+        "direction_status": { "enum": ["confirmed", "inferred", "unresolved"] }
       }
     },
     "WorkflowRun": {
@@ -203,11 +218,35 @@
       "required": ["finding_id", "type", "severity", "message"],
       "properties": {
         "finding_id": { "type": "string" },
-        "type": { "enum": ["missing_source", "parse_error", "missing_artifact", "stale_artifact", "missing_definition", "non_conforming_process", "definition_drift", "attribution", "partial_scan", "security", "never_run"] },
+        "type": { "enum": ["missing_source", "parse_error", "missing_artifact", "stale_artifact", "missing_definition", "non_conforming_process", "definition_drift", "definition_invalid", "definition_coverage_gap", "attribution", "partial_scan", "security", "never_run", "legacy_naive_timestamp", "invalid_timestamp"] },
         "severity": { "enum": ["critical", "warning", "info"] },
         "message": { "type": "string" },
         "path": { "type": ["string", "null"] },
-        "process_id": { "type": ["string", "null"] }
+        "process_id": { "type": ["string", "null"] },
+        "code": { "type": ["string", "null"] },
+        "pointer": { "type": ["string", "null"] },
+        "expected": { "type": ["string", "null"] },
+        "got": { "type": ["string", "null"] },
+        "next_action": { "type": ["string", "null"] }
+      }
+    },
+    "EvidenceContract": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source"],
+      "properties": {
+        "source": { "const": "run_record" }
+      }
+    },
+    "ArtifactRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "path", "sha256", "schema_version"],
+      "properties": {
+        "kind": { "enum": ["resume_lineage", "evidence_map", "job_description", "pdf", "registry", "generic"] },
+        "path": { "type": "string" },
+        "sha256": { "type": "string", "pattern": "^[a-fA-F0-9]{64}$" },
+        "schema_version": { "type": "string" }
       }
     },
     "ScannerMetadata": {

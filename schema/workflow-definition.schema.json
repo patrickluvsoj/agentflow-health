@@ -1,0 +1,139 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentflow-health.local/schema/workflow-definition.schema.json",
+  "title": "WorkflowDefinition",
+  "description": "User-editable workflow truth: confirmed definitions and scanner proposals. Strict Draft 2020-12 schema.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["workflow_id", "name", "status", "source_system", "process_ids", "data_nodes", "edges"],
+  "properties": {
+    "workflow_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$" },
+    "name": { "type": "string", "minLength": 1 },
+    "summary": { "type": ["string", "null"] },
+    "status": { "enum": ["confirmed", "proposed"] },
+    "source_system": { "enum": ["hermes_cron", "hermes_chat", "manual"] },
+    "owner": { "type": ["string", "null"] },
+    "primary_skill": { "type": ["string", "null"] },
+    "chat_process_id": { "type": ["string", "null"] },
+    "detached_sessions": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "process_ids": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 },
+      "uniqueItems": true
+    },
+    "declared_processes": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/DeclaredProcess" }
+    },
+    "anchor_process_id": { "type": ["string", "null"] },
+    "data_nodes": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/DataNode" }
+    },
+    "edges": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/Edge" }
+    },
+    "proposed_reason": {
+      "type": "array",
+      "items": { "type": "string" }
+    }
+  },
+  "$defs": {
+    "StageId": { "type": "string", "minLength": 7, "maxLength": 128, "pattern": "^stage:[A-Za-z0-9][A-Za-z0-9_.-]{0,121}$" },
+    "Role": { "enum": ["source", "transform", "controller", "worker", "producer", "submitter", "monitor"] },
+    "EvidenceContract": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source"],
+      "properties": {
+        "source": { "const": "run_record" }
+      }
+    },
+    "DeclaredProcess": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["process_id", "type", "name", "role", "definition_refs", "referenced_skills", "enabled", "gating", "evidence_contract"],
+      "properties": {
+        "process_id": { "$ref": "#/$defs/StageId" },
+        "type": { "const": "stage" },
+        "name": { "type": "string", "minLength": 1 },
+        "role": { "$ref": "#/$defs/Role" },
+        "definition_refs": { "type": "array", "items": { "$ref": "#/$defs/DefinitionRef" } },
+        "referenced_skills": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "enabled": { "type": "boolean" },
+        "gating": { "$ref": "#/$defs/Gating" },
+        "evidence_contract": { "$ref": "#/$defs/EvidenceContract" }
+      }
+    },
+    "DefinitionRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "path"],
+      "properties": {
+        "kind": { "enum": ["skill", "script", "cron_prompt", "config"] },
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512,
+          "pattern": "^(?!/)(?![A-Za-z]:/)(?!.*(?:^|/)\\.\\.(?:/|$))(?!.*[?#~\\\\\\s])(?![A-Za-z][A-Za-z0-9+.-]*://)[A-Za-z0-9._/-]+$"
+        }
+      }
+    },
+    "Gating": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["state"],
+      "properties": {
+        "state": { "enum": ["enabled", "disabled", "approval_required", "blocked", "unknown"] },
+        "reason": { "type": ["string", "null"] }
+      }
+    },
+    "DataNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["node_id", "label", "kind", "state", "redacted"],
+      "properties": {
+        "node_id": { "type": "string", "minLength": 1 },
+        "label": { "type": "string" },
+        "kind": { "enum": ["file", "dir", "json_state", "document", "config", "external"] },
+        "path": { "type": ["string", "null"] },
+        "path_pattern": { "type": ["string", "null"] },
+        "external_ref": { "$ref": "#/$defs/ExternalRef" },
+        "state": { "enum": ["exists", "missing", "stale", "unverified", "unknown"] },
+        "redacted": { "type": "boolean" }
+      }
+    },
+    "ExternalRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["system"],
+      "anyOf": [
+        { "required": ["url_or_id"] },
+        { "required": ["id"] },
+        { "required": ["url"] }
+      ],
+      "properties": {
+        "system": { "type": "string", "minLength": 1 },
+        "url_or_id": { "type": "string", "minLength": 1 },
+        "id": { "type": "string", "minLength": 1 },
+        "url": { "type": "string", "minLength": 1 }
+      }
+    },
+    "Edge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["from", "to"],
+      "properties": {
+        "from": { "type": "string", "minLength": 1 },
+        "to": { "type": "string", "minLength": 1 },
+        "provenance": { "enum": ["definition", "legacy_definition", "inferred", "runtime"] },
+        "confidence": { "enum": ["high", "medium", "low", "unknown"] },
+        "direction_status": { "enum": ["confirmed", "inferred", "unresolved"] }
+      }
+    }
+  }
+}

@@ -22,11 +22,12 @@ export interface ProcessNodeData {
   [key: string]: unknown;
 }
 
-export function ProcessNode({ data }: NodeProps) {
+export function ProcessNode({ data, id }: NodeProps) {
   const d = data as ProcessNodeData;
   const failed = d.status === "error";
   return (
     <div
+      id={`graph-node-${id}`}
       style={{
         width: 200,
         borderRadius: "var(--radius)",
@@ -79,10 +80,11 @@ export interface DataNodeData {
   [key: string]: unknown;
 }
 
-export function DataNode({ data }: NodeProps) {
+export function DataNode({ data, id }: NodeProps) {
   const d = data as DataNodeData;
   return (
     <div
+      id={`graph-node-${id}`}
       title={d.redacted ? "redacted — open locally" : d.path ?? d.label}
       style={{
         width: 140,

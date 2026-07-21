@@ -95,14 +95,21 @@ cd agentflow-health
 make setup        # = uv sync + pnpm install + pnpm build
 ```
 
+The local preflight checks the selected profile, schemas, output-store path,
+and dashboard build before the first scan:
+
+```bash
+uv run agentflow-health doctor --profile ~/.hermes/profiles/daily
+```
+
 ## Run
 
 ```bash
 # 1. Scan the profile into versioned JSON manifests under .agentflow-health/
 uv run agentflow-health scan --profile ~/.hermes/profiles/daily
 
-# 2. Serve the dashboard (localhost only)
-uv run agentflow-health serve          # -> http://127.0.0.1:4517
+# 2. Serve the dashboard (localhost only); --open is opt-in
+uv run agentflow-health serve --open   # -> http://127.0.0.1:4517
 ```
 
 Other commands:
@@ -111,7 +118,19 @@ Other commands:
 uv run agentflow-health report                                    # redacted static HTML export
 uv run agentflow-health summarize --process <id> --version v2    # AI change summary for one version
 uv run agentflow-health scan --full                              # bypass the evidence cache
+uv run agentflow-health validate-definition <draft.json>         # strict source-definition check
+uv run agentflow-health validate-definition <draft.json> --diff-against <current.json>
+uv run agentflow-health scaffold --workflow-id <id> --crons <id,id> --dry-run
+uv run agentflow-health --version                                # package + schema versions
 ```
+
+`doctor`, `scan`, `validate-definition`, and `scaffold` accept `--json` for a
+stable, local-only command envelope. Validation exits `0` for valid input
+(warnings are allowed), `1` for invalid input, and `2` for CLI usage errors.
+`scaffold` exits `1` when required source inventory is unavailable or unsafe and
+exits `3` when an apply is blocked by target drift, malformed existing content,
+or the rich-stage evidence gate. Nonzero validation or scaffold exits never
+write the output store.
 
 Flags accepted by every command (before or after the subcommand):
 `--profile <dir>` (default `~/.hermes/profiles/daily`), `--sessions-dir <dir>`
@@ -126,6 +145,58 @@ path — a missing or mistyped `--profile` doesn't fail; it produces an empty
 **PARTIAL** scan (the scanner prints a warning and the footer shows the
 partial badge).
 
+### Safe automated scaffolding
+
+Use `scaffold` to turn an explicit set of profile cron IDs into a deterministic,
+strictly validated proposed definition. Dry-run is mandatory before apply in the
+operator workflow and never mutates the profile or output store:
+
+```bash
+# Review a cron/data candidate, provenance, unresolved edges, unified diff,
+# rich-stage gate status, and precondition digest.
+uv run agentflow-health scaffold \
+  --profile ~/.hermes/profiles/daily \
+  --out .agentflow-health \
+  --workflow-id industry-analysis-blog-post \
+  --crons 0b0df9eb6439,c01f82012dd3,d8f4c31b7a90 \
+  --dry-run --json
+
+# Apply a new/proposed definition after review.
+uv run agentflow-health scaffold \
+  --profile ~/.hermes/profiles/daily \
+  --out .agentflow-health \
+  --workflow-id my-workflow \
+  --crons <id,id,...> \
+  --apply --json
+
+# Updating a confirmed definition requires the exact SHA-256 returned by the
+# fresh dry-run. A missing or stale digest exits 3 and writes nothing.
+uv run agentflow-health scaffold \
+  --profile ~/.hermes/profiles/daily \
+  --out .agentflow-health \
+  --workflow-id industry-analysis-blog-post \
+  --crons 0b0df9eb6439,c01f82012dd3,d8f4c31b7a90 \
+  --apply --expect-digest <sha256-from-dry-run> --json
+```
+
+Optional repeatable selectors are `--script <profile-relative-path>`,
+`--skill <name>`, and `--state-root <path>`. The generator reuses the proposal
+engine's shared-path evidence, labels selected paths and inferred edges with
+provenance/confidence, and leaves unproven direction as `unresolved`. Unknown
+cron IDs are warnings and are not invented into membership. Missing, malformed,
+or unreadable cron inventory fails closed with exit `1`; cron-owned script refs
+must resolve to an existing regular file inside the selected profile's `scripts/`
+directory, so missing/non-regular targets, traversal, absolute paths, and escaping
+symlinks are rejected before source inspection.
+
+Script/skill selectors can suggest declared internal stages during dry-run.
+Applying those richer suggestions is blocked wholesale (exit `3`, zero writes)
+until one shipped non-LinkedIn fixture independently proves every rich-stage
+criterion around one declared non-monitor stage and its valid v0.2 record:
+stage-connected provenance-aware confirmed/unresolved edges and a record artifact
+bound to a redacted data node (or strict resume-lineage artifact). The tool never
+silently writes a reduced cron-only definition.
+
 ## Configuration
 
 ### Defining a workflow (workflow definition file)
@@ -136,20 +207,24 @@ processes into a real pipeline — and unlock cross-process lineage, workflow
 runs, and the full graph — you define the workflow in a JSON file under
 `.agentflow-health/workflows/<workflow_id>.json`.
 
-Two ways to get one:
+Three ways to get one:
 
-1. **Confirm a proposal.** `scan` detects processes that share artifact paths
+1. **Use the safe scaffolder.** Run `scaffold --dry-run`, review membership,
+   provenance, unresolved direction, diff, and digest, then explicitly apply.
+2. **Confirm a proposal.** `scan` detects processes that share artifact paths
    and writes `proposed-*.json` files into `.agentflow-health/workflows/`.
    Review one, fix the edges/direction (proposals connect every member to every
    shared artifact because direction isn't provable), set
    `"status": "confirmed"`, and ideally rename the file and `workflow_id` off
    the `proposed-` prefix.
-2. **Write one by hand** (a proposal is just a starting point — the file format
+3. **Write one by hand** (a proposal is just a starting point — the file format
    is the same).
 
-> Definition files must be **strict JSON** — no comments, no trailing commas.
-> A file that fails to parse is skipped with a warning on the scanner's
-> stderr.
+> Definition files must be **strict JSON** — no comments, no trailing commas,
+> and no unknown fields. Run `agentflow-health validate-definition <path>`
+> before rescanning. Invalid confirmed definitions stay visible as error
+> workflow shells with a source path, JSON pointer, stable `AFH-DEF-*` code,
+> and next action; they cannot disappear and leave misleading healthy singles.
 
 A complete example — a three-cron pipeline where a scout maintains a watchlist,
 an analysis cron writes a note, and a publish gate validates it:
@@ -313,8 +388,8 @@ make check-types                              # fail if generated types are stal
 make dev                                      # vite dev server with /api proxied to :4517
 ```
 
-Repo layout: `schema/` (JSON Schema source of truth — manifest v0.2 +
-run-record contract) · `scanner/` (Python: scanners, evidence readers, lineage,
+Repo layout: `schema/` (JSON Schema source of truth — manifest/definition v0.3 +
+strict run-record v0.1/v0.2 contracts) · `scanner/` (Python: scanners, evidence readers, lineage,
 versions, redaction, CLI) · `dashboard/` (React + React Flow SPA; types
 generated from schema) · `evals/` (golden-diff fixtures for the summarizer).
 
@@ -322,22 +397,28 @@ Architecture rule worth knowing before contributing: **the Python CLI is the
 single writer** of `.agentflow-health/`. The dashboard reads generated JSON and
 triggers CLI subprocesses — it never writes the store or calls LLMs itself.
 
+## Upgrade and rollback
+
+Strict source definitions, workflow regrouping, and output-store rollback are
+covered in [`docs/upgrade-and-rollback.md`](docs/upgrade-and-rollback.md).
+Contributor setup and privacy rules are in [`CONTRIBUTING.md`](CONTRIBUTING.md).
+
 ## What's next
 
 Roughly in order:
 
 - **Definition editing in the UI** — an accept-proposal button and edge editor,
   so confirming a workflow doesn't require editing JSON.
-- **Dashboard test suite** — the scanner is fully tested; the UI isn't yet.
 - **Intra-session pipelines** — rendering skills chained *inside* one session
   as sub-processes in a labeled container (the data model already supports it).
-- **Run-record adoption kit** — a tiny helper library so any script can emit
-  conforming run records in a few lines, plus migration of reference workflows.
+- **Modern Hermes session evidence** — add a reader only after the authoritative
+  current session-store/API contract and sanitized fixtures are reviewed.
 - **Cron-config versioning** — version records currently cover skill prompts
   and scripts; cron prompt/schedule changes should get diffs too.
 - **Scan progress streaming** — live progress in the dashboard during rescans
   instead of poll-until-fresh.
-- **Accessibility audit** — WCAG contrast verification across all four themes.
+- **Accessibility audit** — numeric WCAG contrast verification across all four
+  Hermes themes.
 - **Packaging** — `uv tool install` / Homebrew once the interface settles.
 - **Beyond Hermes** — the manifest schema already carries `source_system` and
   per-connector scanner metadata; other agent runtimes become additional

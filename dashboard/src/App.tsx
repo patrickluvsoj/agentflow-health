@@ -10,6 +10,8 @@ export default function App() {
   const [indexError, setIndexError] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [manifest, setManifest] = useState<WorkflowManifest | null>(null);
+  const [manifestError, setManifestError] = useState<string | null>(null);
+  const [selectionNotice, setSelectionNotice] = useState<string | null>(null);
   const [scanning, setScanning] = useState(false);
 
   const loadIndex = useCallback(async (selectFirstError = false) => {
@@ -33,8 +35,35 @@ export default function App() {
   useEffect(() => {
     if (!selected) return;
     setManifest(null);
-    fetchWorkflow(selected).then(setManifest).catch(() => setManifest(null));
-  }, [selected]);
+    setManifestError(null);
+    let cancelled = false;
+    fetchWorkflow(selected)
+      .then((loaded) => {
+        if (!cancelled) setManifest(loaded);
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          setManifest(null);
+          setManifestError(String(error instanceof Error ? error.message : error));
+        }
+      });
+    return () => { cancelled = true; };
+  }, [selected, index?.generated_at]);
+
+  useEffect(() => {
+    if (!index || !selected) return;
+    if (index.workflows.some((w) => w.workflow_id === selected)) return;
+    const fallback = index.workflows.find((w) => w.status === "error") ?? index.workflows[0] ?? null;
+    setManifest(null);
+    setManifestError(null);
+    if (fallback) {
+      setSelected(fallback.workflow_id);
+      setSelectionNotice(`Previously selected workflow disappeared after rescan; selected ${fallback.name} deterministically.`);
+    } else {
+      setSelected(null);
+      setSelectionNotice("Previously selected workflow disappeared after rescan; no workflows remain.");
+    }
+  }, [index, selected]);
 
   // theme follows the scanned profile (5A); tokens are vendored (D15)
   useEffect(() => {
@@ -58,7 +87,6 @@ export default function App() {
           window.clearInterval(poll);
           setScanning(false);
           setIndex(idx);
-          if (selected) fetchWorkflow(selected).then(setManifest).catch(() => {});
         }
       } catch { /* keep polling */ }
     }, 1500);
@@ -74,18 +102,21 @@ export default function App() {
       </div>
     );
   }
-  if (!index) return <div style={{ padding: "3rem", color: "var(--muted)" }}>loading…</div>;
+  if (!index) return <div className="empty-state">loading…</div>;
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", height: "100vh", minWidth: 1024 }}>
-      <div style={{ display: "flex", flex: 1, minHeight: 0 }}>
-        <Sidebar index={index} selected={selected} onSelect={setSelected} />
-        <main style={{ flex: 1, overflow: "auto", padding: "1rem 1.5rem" }}>
+    <div className="app-shell">
+      <div className="app-body">
+        <Sidebar index={index} selected={selected} onSelect={(id) => { setSelectionNotice(null); setSelected(id); }} />
+        <main className="app-main">
+          {selectionNotice && <div className="inspector-note mono">{selectionNotice}</div>}
           {manifest
             ? <WorkflowDetail manifest={manifest} />
             : selected
-              ? <div style={{ color: "var(--muted)" }}>loading workflow…</div>
-              : <div style={{ color: "var(--muted)" }}>No workflows found in this profile.<br />
+              ? manifestError
+                ? <div role="alert" aria-label="workflow manifest error" className="empty-state">Could not load workflow manifest: {manifestError}</div>
+                : <div className="empty-state">loading workflow…</div>
+              : <div className="empty-state">No workflows found in this profile.<br />
                   Scanned: <code>{index.profile_path}</code></div>}
         </main>
       </div>

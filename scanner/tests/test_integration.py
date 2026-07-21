@@ -7,7 +7,7 @@ import pytest
 
 from agentflow_health.config import ScanConfig
 from agentflow_health.report import render_report
-from agentflow_health.scan import run_scan
+from agentflow_health.scan import definition_coverage_gap_findings, run_scan
 
 XSS_NAME = "Industry <script>alert(1)</script> Pipeline"
 
@@ -190,7 +190,52 @@ def test_rescan_reuses_evidence_cache(scanned):
     assert index2["evidence_reused"] > 0
 
 
-def test_index_orders_errors_first(scanned):
+def test_index_orders_status_then_recency_then_casefolded_name(scanned):
     cfg, index = scanned
-    statuses = [w["status"] for w in index["workflows"]]
-    assert statuses == sorted(statuses, key=lambda s: {"error": 0, "warning": 1, "unknown": 2, "ok": 3}[s])
+    rank = {"error": 0, "warning": 1, "unknown": 2, "ok": 3}
+    workflows = index["workflows"]
+    assert [rank[w["status"]] for w in workflows] == sorted(rank[w["status"]] for w in workflows)
+    for status in {w["status"] for w in workflows}:
+        group = [w for w in workflows if w["status"] == status]
+        for left, right in zip(group, group[1:]):
+            lkey = (left.get("last_run_at") or "", left["name"].casefold(), left["workflow_id"].casefold())
+            rkey = (right.get("last_run_at") or "", right["name"].casefold(), right["workflow_id"].casefold())
+            assert lkey[0] > rkey[0] or (lkey[0] == rkey[0] and lkey[1:] <= rkey[1:])
+
+
+def test_index_last_run_at_is_max_valid_process_run_start(scanned):
+    cfg, index = scanned
+    for entry in index["workflows"]:
+        m = _manifest(cfg, entry["workflow_id"])
+        starts = [r.get("started_at") for p in m["processes"] for r in p["runs"] if r.get("started_at")]
+        if starts:
+            assert entry["last_run_at"] == max(starts)
+
+
+def test_confirmed_definition_gets_coverage_gap_for_overlapping_high_confidence_proposal(tmp_path, fixture_profile, fixture_sessions):
+    out = tmp_path / ".agentflow-health"
+    cfg = ScanConfig(profile=fixture_profile, sessions_dir=fixture_sessions, out_dir=out)
+    cfg.workflows_dir.mkdir(parents=True)
+    partial = _confirmed_definition(tmp_path)
+    partial["workflow_id"] = "partial-industry"
+    partial["process_ids"] = ["scout001", "analysis001"]
+    partial["edges"] = partial["edges"][:2]
+    (cfg.workflows_dir / "partial-industry.json").write_text(json.dumps(partial))
+    run_scan(cfg)
+    m = _manifest(cfg, "partial-industry")
+    finding = next(f for f in m["health_findings"] if f["type"] == "definition_coverage_gap")
+    assert finding["severity"] == "warning"
+    assert "gate001" in finding["message"]
+
+
+def test_broad_low_overlap_proposal_does_not_create_false_coverage_gap():
+    definition = {
+        "workflow_id": "focused",
+        "status": "confirmed",
+        "process_ids": ["source", "apply", "evaluate"],
+    }
+    broad_cluster = {
+        "process_ids": ["source", "evaluate", *[f"unrelated-{i}" for i in range(8)]],
+    }
+
+    assert definition_coverage_gap_findings(definition, [broad_cluster]) == []
